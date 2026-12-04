@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0B4DA2">
+    <meta name="description" content="A simple private digital ledger for customers and suppliers.">
+    <title>Khatabook — Crochet Petal Craft</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="app-shell" id="app">
+      <header class="home-header" id="home-header">
+        <div class="business-bar">
+          <button class="business-button" data-action="open-ledgers" aria-label="Manage ledgers">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="business-name" id="business-name"></span>
+            <span class="chevron" aria-hidden="true">⌄</span>
+          </button>
+          <button class="icon-button header-icon" data-action="cashbook" aria-label="Open cashbook"></button>
+        </div>
+        <nav class="tabs" aria-label="Ledger type">
+          <button class="tab active" data-tab="customers">Customers</button>
+          <button class="tab" data-tab="suppliers">Suppliers <span class="new-badge">NEW</span></button>
+        </nav>
+        <section class="summary-card" id="summary-card" aria-label="Account summary"></section>
+      </header>
+
+      <main class="home-screen" id="home-screen">
+        <div class="search-tools">
+          <label class="search-box">
+            <span class="search-icon" aria-hidden="true"></span>
+            <input id="party-search" type="search" autocomplete="off" placeholder="Search Customer" aria-label="Search">
+          </label>
+          <button class="tool-button" data-action="sort" aria-label="Change sorting"></button>
+          <button class="tool-button pdf-tool" data-action="print" aria-label="Print statement">PDF</button>
+        </div>
+        <div class="sort-label" id="sort-label"></div>
+        <section class="party-list" id="party-list" aria-label="Customers"></section>
+      </main>
+
+      <section class="detail-screen" id="detail-screen" hidden></section>
+
+      <button class="fab" id="add-party-button" data-action="add-party"></button>
+      <nav class="bottom-nav" id="bottom-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-action="home">
+          <span class="nav-icon home-icon" aria-hidden="true"></span><span>HOME</span>
+        </button>
+        <button class="nav-item" data-action="more">
+          <span class="nav-icon more-icon" aria-hidden="true"></span><span>MORE</span>
+        </button>
+      </nav>
+      <div id="modal-root"></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <input id="import-file" type="file" accept="application/json,.json" hidden>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
