@@ -1,6 +1,6 @@
 # Khatabook — Crochet Petal Craft
 
-A mobile-first, static digital ledger for customers and suppliers. The application uses plain HTML, CSS, and vanilla JavaScript; all ledger data stays in the browser's `localStorage` under the `khatabook_ledger_data` key.
+A responsive static digital ledger for customers and suppliers. The application uses plain HTML, CSS, and vanilla JavaScript; all ledger data stays in the browser's `localStorage` under the `khatabook_ledger_v2` key. Existing data in the earlier `khatabook_ledger_data` key is migrated automatically.
 
 ## Run locally
 
@@ -18,10 +18,11 @@ No build step, backend, or package installation is required. Each browser stores
 
 ## Features
 
-- Customer and supplier ledgers with live search and sorting.
+- Customer and supplier ledgers with required village selection, custom village entry, live search, and sorting.
 - Party balances, transaction history, editable entries, and date/time selection.
 - Cashbook and printable statements (use the browser's print dialog to save as PDF).
 - Multiple named ledgers, phone/SMS/WhatsApp reminders, and JSON backup/restore.
+- Forms, reports, and confirmations open as full-screen app pages.
 
 ## Privacy
 

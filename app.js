@@ -1,13 +1,19 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "khatabook_ledger_data";
+  const STORAGE_KEY = "khatabook_ledger_v2";
+  const LEGACY_STORAGE_KEY = "khatabook_ledger_data";
+  const VILLAGES = [
+    "Belsanda", "Brahmanigram", "Buzrug Debagram", "Chak Sihara", "Dakshin Debagram",
+    "Dhamua", "Dhumar Pahar", "Dohali Dangapara", "Ganeshbati Chak", "Jogpur",
+    "Jotkamal", "Megha", "Rasbeluria", "Ratanpur", "Seora", "Telangal", "Other"
+  ];
   const initialData = {
     businessName: "Crochet Petal Craft",
     activeTab: "customers",
     parties: [
       {
-        id: "cust_1", type: "customer", name: "Hajrat Saudi", phone: "",
+        id: "cust_1", type: "customer", name: "Hajrat Saudi", phone: "", village: "Belsanda",
         updatedAt: "2026-12-04T21:55:00",
         transactions: [
           { id: "tx_1", type: "GOT", amount: 600, note: "", timestamp: "2026-12-04T21:53:00" },
@@ -15,7 +21,7 @@
         ]
       },
       {
-        id: "cust_2", type: "customer", name: "md", phone: "",
+        id: "cust_2", type: "customer", name: "md", phone: "", village: "Megha",
         updatedAt: "2026-12-04T21:54:00",
         transactions: [
           { id: "tx_3", type: "GAVE", amount: 450, note: "", timestamp: "2026-12-04T21:54:00" }
@@ -28,6 +34,8 @@
   let activePartyId = null;
   let sortMode = "recent";
   let toastTimer;
+  let pendingTransactionDeleteId = null;
+  let pendingImportData = null;
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
   const elements = {
@@ -48,12 +56,16 @@
   function loadState() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) {
-        const starter = clone(initialData);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(starter));
-        return starter;
+      if (saved) {
+        const normalized = normalizeState(JSON.parse(saved));
+        const serialized = JSON.stringify(normalized);
+        if (serialized !== saved) localStorage.setItem(STORAGE_KEY, serialized);
+        return normalized;
       }
-      return normalizeState(JSON.parse(saved));
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+      const starter = legacy ? normalizeState(JSON.parse(legacy)) : clone(initialData);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(starter));
+      return starter;
     } catch (error) {
       setTimeout(() => notify("Saved data could not be read. Showing the starter ledger.", true), 0);
       return clone(initialData);
@@ -68,11 +80,14 @@
       if (!party || typeof party.name !== "string" || !Array.isArray(party.transactions)) {
         throw new Error("Invalid party data");
       }
+      const sampleVillage = party.id === "cust_1" && party.name === "Hajrat Saudi" ? "Belsanda" :
+        party.id === "cust_2" && party.name === "md" ? "Megha" : "";
       return {
         id: String(party.id || makeId("party")),
         type: party.type === "supplier" ? "supplier" : "customer",
         name: party.name.trim() || "Unnamed",
         phone: typeof party.phone === "string" ? party.phone : "",
+        village: typeof party.village === "string" && party.village.trim() ? party.village : sampleVillage,
         updatedAt: party.updatedAt || new Date().toISOString(),
         transactions: party.transactions.map((transaction) => {
           const amount = Number(transaction.amount);
@@ -169,7 +184,7 @@
     return date.toLocaleString("en-IN", {
       day: "2-digit", month: "short", year: "2-digit",
       hour: "2-digit", minute: "2-digit", hour12: true
-    }).replace(",", " •");
+    }).replace(",", " •").replace(/\b(am|pm)\b/i, (meridiem) => meridiem.toUpperCase());
   }
   function localDateTimeValue(value) {
     const date = value ? new Date(value) : new Date();
@@ -185,7 +200,7 @@
     report: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/>',
     message: '<path d="M4 5h16v12H9l-5 4z"/><path d="M8 10h8M8 13h5"/>',
     sort: '<path d="M4 6h16M7 12h10M10 18h4"/>',
-    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/>'
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/><text x="12" y="18" text-anchor="middle" font-size="8" fill="currentColor" stroke="none">₹</text>'
   };
   function svgIcon(name, size) {
     return '<svg aria-hidden="true" width="' + (size || 18) + '" height="' + (size || 18) +
@@ -195,7 +210,7 @@
 
   function render() {
     elements.businessName.textContent = state.businessName;
-    $("#home-header .header-icon").innerHTML = svgIcon("calendar", 20);
+    $("#home-header .header-icon").innerHTML = svgIcon("calendar", 23);
     $$(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === state.activeTab));
     elements.fab.textContent = "";
     elements.fab.append(document.createTextNode(" " + (activeType() === "customer" ? "Add Customer" : "Add Supplier")));
@@ -232,7 +247,8 @@
   function renderList() {
     const query = elements.search.value.trim().toLowerCase();
     let parties = state.parties.filter((party) => party.type === activeType() &&
-      (party.name.toLowerCase().includes(query) || party.phone.toLowerCase().includes(query)));
+      (party.name.toLowerCase().includes(query) || party.phone.toLowerCase().includes(query) ||
+        party.village.toLowerCase().includes(query)));
     if (sortMode === "amount") parties.sort((a, b) => Math.abs(balanceOf(b)) - Math.abs(balanceOf(a)));
     else if (sortMode === "name") parties.sort((a, b) => a.name.localeCompare(b.name));
     else parties.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -248,7 +264,8 @@
       const balance = balanceOf(party);
       return '<article class="party-row" data-action="open-party" data-id="' + esc(party.id) + '" tabindex="0" role="button" aria-label="Open ' + esc(party.name) + '">' +
         '<span class="avatar ' + (index % 2 ? "alt" : "") + '">' + esc(initials(party.name)) + '</span>' +
-        '<span class="party-main"><span class="party-name">' + esc(party.name) + '</span><span class="party-time">' + esc(relativeTime(party.updatedAt)) + '</span></span>' +
+        '<span class="party-main"><span class="party-name">' + esc(party.name) + '</span><span class="party-time">' +
+          (party.village ? esc(party.village) + " · " : "") + esc(relativeTime(party.updatedAt)) + '</span></span>' +
         '<span class="party-balance"><strong class="' + balanceColor(balance) + '">' + money(balance) + '</strong><span>' + balanceLabel(balance, true) + '</span></span>' +
       "</article>";
     }).join("");
@@ -300,13 +317,21 @@
       (centered ? "" : '<div class="sheet-grabber"></div>') +
       '<div class="modal-heading"><h2>' + esc(title) + '</h2><button class="close-modal" data-action="close-modal" aria-label="Close">×</button></div>' +
       content + "</section></div>";
-    const first = $("input, select, button", elements.modal);
+    const first = $("input, select, textarea", elements.modal);
     if (first && first.tagName === "INPUT") setTimeout(() => first.focus(), 30);
   }
 
   function closeModal() {
     elements.modal.innerHTML = "";
     $("#app").classList.remove("printing-report");
+    pendingTransactionDeleteId = null;
+    pendingImportData = null;
+  }
+  function openConfirmation(title, message, action, confirmLabel) {
+    modal(title,
+      '<p class="modal-copy">' + esc(message) + '</p>' +
+      '<button class="modal-danger" data-action="' + esc(action) + '">' + esc(confirmLabel) + '</button>' +
+      '<button class="modal-secondary" data-action="close-modal">CANCEL</button>');
   }
   function notify(message, warning) {
     elements.toast.textContent = message;
@@ -317,13 +342,125 @@
   }
   function openPartyForm(party) {
     const isEdit = Boolean(party);
+    const savedVillage = party ? String(party.village || "") : "";
+    const isPresetVillage = VILLAGES.includes(savedVillage) && savedVillage !== "Other";
+    const selectedVillage = isPresetVillage ? savedVillage : (savedVillage ? "Other" : "");
     modal(isEdit ? "Party settings" : "Add " + activeType(),
-      '<form id="party-form" data-edit-id="' + (party ? esc(party.id) : "") + '">' +
-        '<label class="field">Name<input name="name" maxlength="80" required value="' + esc(party ? party.name : "") + '" placeholder="Enter name"></label>' +
-        '<label class="field">Phone number <span>(optional)</span><input name="phone" type="tel" maxlength="24" value="' + esc(party ? party.phone : "") + '" placeholder="Enter phone number"></label>' +
+      '<form id="party-form" novalidate data-edit-id="' + (party ? esc(party.id) : "") + '">' +
+        '<label class="field">Name <span class="required-mark">*</span><input name="name" maxlength="80" required value="' + esc(party ? party.name : "") + '" placeholder="e.g. Ramesh Kumar"></label>' +
+        '<div class="party-contact-grid"><div class="field village-field"><label class="field-label" for="village-search">Village / City <span class="required-mark">*</span></label>' +
+          '<div class="village-picker" id="village-picker"><div class="village-input-wrap">' +
+            '<input id="village-search" name="villageSearch" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="village-options" ' +
+              'placeholder="Search or choose a village" value="' + esc(selectedVillage) + '">' +
+            '<button class="village-chevron" type="button" data-action="toggle-villages" aria-label="Show villages" aria-expanded="false">' +
+              '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' +
+            '</button>' +
+            '<input type="hidden" name="village" required value="' + esc(selectedVillage) + '">' +
+          '</div><div class="village-options" id="village-options" role="listbox" hidden></div></div>' +
+          '<label class="field custom-village"' + (selectedVillage === "Other" ? "" : " hidden") + '>Enter village / city name <span class="required-mark">*</span><input name="customVillage" maxlength="80" value="' +
+            esc(selectedVillage === "Other" && savedVillage !== "Other" ? savedVillage : "") + '" placeholder="Type village or city name"' +
+            (selectedVillage === "Other" ? " required" : "") + ' aria-describedby="party-form-error"></label>' +
+        '</div><div class="field phone-field"><label class="field-label" for="party-phone">Phone number <span>Optional</span></label>' +
+          '<input id="party-phone" name="phone" type="tel" inputmode="tel" maxlength="24" value="' + esc(party ? party.phone : "") + '" placeholder="Enter phone number">' +
+          '<small class="field-hint">Add a number for calls and payment reminders.</small></div></div>' +
+        '<p class="form-error" id="party-form-error" role="alert" hidden></p>' +
         '<button class="modal-primary magenta" type="submit">' + (isEdit ? "SAVE CHANGES" : "ADD " + activeType().toUpperCase()) + '</button>' +
         (isEdit ? '<button class="modal-danger" type="button" data-action="delete-party">DELETE PARTY</button>' : "") +
       "</form>");
+    renderVillageOptions("");
+  }
+
+  function villageOptionMarkup(village, selected, pinIcon) {
+    return '<button class="village-option" type="button" role="option" aria-selected="' + (selected ? "true" : "false") +
+      '" data-action="select-village" data-value="' + esc(village) + '"><span class="village-pin" aria-hidden="true">' + pinIcon + '</span>' +
+      '<span class="village-option-name">' + esc(village) + '</span>' + (selected ? '<span class="village-check" aria-hidden="true">✓</span>' : "") + "</button>";
+  }
+
+  function renderVillageOptions(query) {
+    const form = $("#party-form", elements.modal);
+    if (!form) return;
+    const list = $("#village-options", form);
+    const selected = $('input[name="village"]', form).value;
+    const normalizedQuery = String(query || "").trim().toLowerCase();
+    const options = VILLAGES.filter((village) => village !== "Other" && village.toLowerCase().includes(normalizedQuery));
+    const pinIcon = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="10" r="2.2" stroke="currentColor" stroke-width="1.7"/></svg>';
+    const otherIcon = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 6.5v5M9.5 9h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+    const arrowIcon = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="m9 18 6-6-6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const otherOption = '<button class="village-option other-village-option" type="button" role="option" aria-selected="' +
+      (selected === "Other" ? "true" : "false") + '" data-action="select-village" data-value="Other">' +
+      '<span class="village-pin other-pin" aria-hidden="true">' + otherIcon + '</span><span class="village-option-copy"><strong>Other</strong>' +
+      '<small>Add a village or city not listed</small></span><span class="village-option-arrow" aria-hidden="true">' + arrowIcon + '</span></button>';
+    list.innerHTML = otherOption + options.map((village) => villageOptionMarkup(village, selected === village, pinIcon)).join("") +
+      (options.length ? "" : '<p class="village-no-results">No matching villages. Choose Other to enter one.</p>');
+    list.scrollTop = 0;
+  }
+
+  function setVillage(value) {
+    const form = $("#party-form", elements.modal);
+    if (!form) return;
+    const search = $("#village-search", form);
+    const selected = $('input[name="village"]', form);
+    const customField = $(".custom-village", form);
+    const customInput = $('input[name="customVillage"]', form);
+    const isCustomVillage = value === "Other";
+    selected.value = value;
+    search.value = value;
+    search.setAttribute("aria-expanded", "false");
+    $("#village-picker button[data-action='toggle-villages']", form).setAttribute("aria-expanded", "false");
+    $("#village-options", form).hidden = true;
+    customField.hidden = !isCustomVillage;
+    customInput.required = isCustomVillage;
+    if (!isCustomVillage) customInput.value = "";
+    showPartyFormError("", null);
+    if (isCustomVillage) {
+      customField.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      setTimeout(() => customInput.focus(), 20);
+    }
+  }
+
+  function closeVillageOptions() {
+    const picker = $("#village-picker", elements.modal);
+    if (!picker) return false;
+    const options = $("#village-options", picker);
+    const search = $("#village-search", picker);
+    const toggle = $(".village-chevron", picker);
+    if (options.hidden) return false;
+    options.hidden = true;
+    search.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-expanded", "false");
+    return true;
+  }
+
+  function openVillageOptions(query) {
+    const picker = $("#village-picker", elements.modal);
+    if (!picker) return;
+    const options = $("#village-options", picker);
+    options.hidden = false;
+    renderVillageOptions(query == null ? "" : query);
+    $("#village-search", picker).setAttribute("aria-expanded", "true");
+    $(".village-chevron", picker).setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => {
+      const sheet = $(".modal-sheet", elements.modal);
+      if (!sheet || options.hidden) return;
+      const sheetRect = sheet.getBoundingClientRect();
+      const optionsRect = options.getBoundingClientRect();
+      if (optionsRect.bottom > sheetRect.bottom - 12) {
+        sheet.scrollBy({ top: optionsRect.bottom - sheetRect.bottom + 16, behavior: "smooth" });
+      }
+    });
+  }
+
+  function showPartyFormError(message, invalidField) {
+    const error = $("#party-form-error", elements.modal);
+    if (error) {
+      error.textContent = message;
+      error.hidden = !message;
+    }
+    $$(".field [aria-invalid='true']", elements.modal).forEach((field) => field.removeAttribute("aria-invalid"));
+    if (invalidField) {
+      invalidField.setAttribute("aria-invalid", "true");
+      invalidField.focus();
+    }
   }
 
   function openTransactionForm(type, transaction) {
@@ -450,6 +587,11 @@
         renderList();
         break;
       case "add-party": openPartyForm(null); break;
+      case "toggle-villages":
+        if ($("#village-options", elements.modal).hidden) openVillageOptions();
+        else closeVillageOptions();
+        break;
+      case "select-village": setVillage(target.dataset.value); break;
       case "open-party": activePartyId = target.dataset.id; render(); break;
       case "back": activePartyId = null; render(); break;
       case "edit-party": if (party) openPartyForm(party); break;
@@ -488,16 +630,20 @@
       case "more": openMore(); break;
       case "export": exportData(); break;
       case "import": closeModal(); elements.importFile.click(); break;
-      case "reset":
-        if (window.confirm("Reset this ledger and remove all saved data? This cannot be undone.")) {
-          state = clone(initialData); activePartyId = null; sortMode = "recent"; persist(); closeModal(); render(); notify("Ledger reset.");
+      case "reset": openConfirmation("Reset ledger", "This removes all saved data from this browser and cannot be undone.", "confirm-reset", "RESET ALL DATA"); break;
+      case "confirm-reset":
+        state = clone(initialData); activePartyId = null; sortMode = "recent"; persist(); closeModal(); render(); notify("Ledger reset.");
+        break;
+      case "confirm-delete-transaction": confirmDeleteTransaction(); break;
+      case "confirm-delete-party": confirmDeleteParty(); break;
+      case "confirm-import":
+        if (pendingImportData) {
+          state = pendingImportData; pendingImportData = null; activePartyId = null; persist(); closeModal(); render(); notify("Backup imported.");
         }
         break;
-      case "new-ledger": createLedger(); break;
+      case "new-ledger": openNewLedgerForm(); break;
       case "switch-ledger": switchLedger(target.dataset.id); break;
-      case "close-modal":
-        if (target.classList.contains("modal-backdrop") || target.classList.contains("close-modal")) closeModal();
-        break;
+      case "close-modal": closeModal(); break;
       default: break;
     }
   }
@@ -505,8 +651,16 @@
   function deleteTransaction() {
     const form = $("#transaction-form", elements.modal);
     const party = getParty();
-    if (!form || !party || !window.confirm("Delete this entry?")) return;
-    party.transactions = party.transactions.filter((tx) => tx.id !== form.dataset.editId);
+    if (!form || !party) return;
+    pendingTransactionDeleteId = form.dataset.editId;
+    openConfirmation("Delete entry", "This transaction will be permanently removed from this party’s ledger.", "confirm-delete-transaction", "DELETE ENTRY");
+  }
+
+  function confirmDeleteTransaction() {
+    const party = getParty();
+    if (!party || !pendingTransactionDeleteId) return;
+    party.transactions = party.transactions.filter((tx) => tx.id !== pendingTransactionDeleteId);
+    pendingTransactionDeleteId = null;
     party.updatedAt = party.transactions.reduce((latest, tx) =>
       new Date(tx.timestamp) > new Date(latest) ? tx.timestamp : latest,
       party.transactions.length ? party.transactions[0].timestamp : "");
@@ -515,14 +669,24 @@
   }
 
   function deleteParty() {
-    if (!activePartyId || !window.confirm("Delete this party and all of its entries?")) return;
+    if (!activePartyId) return;
+    openConfirmation("Delete party", "This party and all of its transactions will be permanently removed.", "confirm-delete-party", "DELETE PARTY");
+  }
+
+  function confirmDeleteParty() {
+    if (!activePartyId) return;
     state.parties = state.parties.filter((item) => item.id !== activePartyId);
     activePartyId = null; persist(); closeModal(); render();
     notify("Party deleted.");
   }
 
-  function createLedger() {
-    const name = window.prompt("Name your new ledger:");
+  function openNewLedgerForm() {
+    modal("Add a ledger",
+      '<form id="new-ledger-form"><label class="field">Ledger name<input name="name" maxlength="80" required placeholder="Enter business name"></label>' +
+      '<button class="modal-primary" type="submit">CREATE LEDGER</button></form>');
+  }
+
+  function createLedger(name) {
     if (!name || !name.trim()) return;
     ensureLedgerList(); syncActiveLedger();
     const ledger = { id: makeId("ledger"), businessName: name.trim(), parties: [] };
@@ -547,6 +711,8 @@
   }
 
   document.addEventListener("click", (event) => {
+    const villagePicker = $("#village-picker", elements.modal);
+    if (villagePicker && !villagePicker.contains(event.target)) closeVillageOptions();
     const tab = event.target.closest("[data-tab]");
     if (tab) {
       state.activeTab = tab.dataset.tab;
@@ -565,27 +731,98 @@
       event.preventDefault();
       handleAction(event.target.dataset.action, event.target);
     }
-    if (event.key === "Escape") closeModal();
+    if (event.key === "Escape" && !closeVillageOptions()) closeModal();
   });
 
   elements.search.addEventListener("input", renderList);
+  elements.modal.addEventListener("input", (event) => {
+    const form = event.target.closest("#party-form");
+    if (!form) return;
+    if (event.target.id === "village-search") {
+      $('input[name="village"]', form).value = "";
+      const customField = $(".custom-village", form);
+      const customInput = $('input[name="customVillage"]', form);
+      customField.hidden = true;
+      customInput.required = false;
+      customInput.value = "";
+      openVillageOptions(event.target.value);
+    }
+    showPartyFormError("", null);
+  });
+  elements.modal.addEventListener("focusin", (event) => {
+    if (event.target.id === "village-search") openVillageOptions("");
+  });
+  elements.modal.addEventListener("click", (event) => {
+    if (event.target.id === "village-search") {
+      const options = $("#village-options", elements.modal);
+      if (options && options.hidden) openVillageOptions("");
+    }
+  });
+  elements.modal.addEventListener("keydown", (event) => {
+    const options = $("#village-options", elements.modal);
+    if (event.target.id === "village-search") {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (options.hidden) openVillageOptions("");
+        const first = $(".village-option", options);
+        if (first) first.focus();
+      } else if (event.key === "Enter" && !options.hidden) {
+        event.preventDefault();
+        const first = $(".village-option", options);
+        if (first) first.click();
+      }
+      return;
+    }
+    const option = event.target.closest(".village-option");
+    if (!option || !options) return;
+    const items = $$(".village-option", options);
+    const index = items.indexOf(option);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (index >= 0 && index + 1 < items.length) items[index + 1].focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (index > 0) items[index - 1].focus();
+      else $("#village-search", elements.modal).focus();
+    }
+  });
   elements.modal.addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.target;
     if (form.id === "party-form") {
       const data = new FormData(form);
-      const name = String(data.get("name") || "").trim();
-      if (!name) return;
+      const nameInput = $('input[name="name"]', form);
+      const villageSearch = $("#village-search", form);
+      const villageInput = $('input[name="village"]', form);
+      const customVillageInput = $('input[name="customVillage"]', form);
+      const name = nameInput.value.trim();
+      const customVillage = customVillageInput.value.trim();
+      if (!name) {
+        showPartyFormError("Enter a name to continue.", nameInput);
+        return;
+      }
+      if (!villageInput.value) {
+        showPartyFormError("Choose a village from the list to continue.", villageSearch);
+        openVillageOptions();
+        return;
+      }
+      if (villageInput.value === "Other" && !customVillage) {
+        showPartyFormError("Enter the village name to continue.", customVillageInput);
+        return;
+      }
+      const village = villageInput.value === "Other" ? customVillage : villageInput.value;
       const editing = Boolean(form.dataset.editId);
       if (editing) {
         const party = state.parties.find((item) => item.id === form.dataset.editId);
         if (!party) return;
         party.name = name;
         party.phone = String(data.get("phone") || "").trim();
+        party.village = village;
       } else {
         const party = {
           id: makeId("cust"), type: activeType(), name,
           phone: String(data.get("phone") || "").trim(),
+          village,
           updatedAt: new Date().toISOString(), transactions: []
         };
         state.parties.push(party);
@@ -622,6 +859,9 @@
       state.businessName = name;
       syncActiveLedger(); persist(); closeModal(); render();
       notify("Business name updated.");
+    } else if (form.id === "new-ledger-form") {
+      const name = String(new FormData(form).get("name") || "").trim();
+      if (name) createLedger(name);
     }
   });
 
@@ -630,8 +870,8 @@
     if (!file) return;
     try {
       const imported = normalizeState(JSON.parse(await file.text()));
-      if (!window.confirm("Replace the current ledger with the imported backup?")) return;
-      state = imported; activePartyId = null; persist(); render(); notify("Backup imported.");
+      pendingImportData = imported;
+      openConfirmation("Import backup", "Replace the current ledger with the selected backup?", "confirm-import", "REPLACE LEDGER");
     } catch (error) {
       notify("Import failed: choose a valid Khatabook JSON backup.", true);
     } finally {
