@@ -1,29 +1,11 @@
-# Khatabook — Crochet Petal Craft
+# Smart Khata Pro
 
-A responsive static digital ledger for customers and suppliers. The application uses plain HTML, CSS, and vanilla JavaScript; all ledger data stays in the browser's `localStorage` under the `khatabook_ledger_v2` key. Existing data in the earlier `khatabook_ledger_data` key is migrated automatically.
-
-## Run locally
-
-Open `index.html` in a browser. For local testing, you can also serve the folder with any static file server.
-
-## Deploy to GitHub Pages
-
-1. Push `index.html`, `styles.css`, and `app.js` to a GitHub repository.
-2. In the repository, open **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**.
-4. Choose the branch and `/ (root)` folder, then select **Save**.
-5. Open the Pages URL shown in the settings once deployment completes.
-
-No build step, backend, or package installation is required. Each browser stores its own independent ledger. Use **More → Export backup (JSON)** to save a copy; imported JSON replaces the current browser ledger.
+A mobile-first and desktop-friendly digital customer ledger management system with session-based authentication, automatic private cloud synchronization (`customer-data.json`), light/dark themes, and PWA offline shell support.
 
 ## Features
 
-- Customer and supplier ledgers with required village selection, custom village entry, live search, and sorting.
-- Party balances, transaction history, editable entries, and date/time selection.
-- Cashbook and printable statements (use the browser's print dialog to save as PDF).
-- Multiple named ledgers, phone/SMS/WhatsApp reminders, and JSON backup/restore.
-- Forms, reports, and confirmations open as full-screen app pages.
-
-## Privacy
-
-Ledger information is stored locally in the browser and is not sent to a server. Anyone with access to the same browser profile can access this data. Clearing browser site data removes the saved ledger; export a backup if you need to preserve it.
+- **Sign In Screen**: Session-only Username & Access Token authentication with a Remember Session toggle.
+- **Auto-Sync Storage**: Automatically verifies private repository access, loads `customer-data.json` on sign-in, and syncs every create, edit, delete, and payment update in the background.
+- **Dashboard & Customer Cards**: Animated summary cards for Total You Will Give, Total You Will Get, and Customer Count, plus live search, sorting, and skeleton loading.
+- **Customer Management & Detail Page**: Full customer profiles (name, phone, optional address/village with searchable picker and custom entry box, give/get amounts, notes, created/updated timestamps), transaction history, payment updates, call/SMS/WhatsApp reminders, and printable PDF statements.
+- **PWA & Theme Support**: Installable Progressive Web App with light and dark mode.
