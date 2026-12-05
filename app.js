@@ -39,10 +39,15 @@
 
   let activePartyId = null;
   let sortMode = "recent";
+  let txSortOrder = "desc";
+  let reportRange = "all";
+  let reportTypeFilter = "all";
+  let reportPartyId = null;
   let toastTimer = null;
   let pulseTimer = null;
   let pendingTransactionDeleteId = null;
   let pendingImportData = null;
+  let skipVillageFocusOpen = false;
 
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
@@ -93,7 +98,17 @@
     eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>',
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
-    wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>'
+    wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+    checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.8-5.2"/>',
+    arrowUpRight: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
+    arrowDownLeft: '<path d="M17 7 7 17"/><path d="M16 17H7V8"/>',
+    mapPin: '<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    note: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/>',
+    chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    whatsapp: '<path d="M20 11.5a8.5 8.5 0 0 1-12.3 7.6L3 20.5l1.4-4.5A8.5 8.5 0 1 1 20 11.5Z"/><path d="M9.6 9.1c.2-.4.4-.4.6-.4h.5c.2 0 .4.1.5.4l.6 1.5c.1.2.1.4 0 .5l-.4.5c-.1.1-.1.3 0 .4.4.7 1 1.3 1.7 1.7.1.1.3.1.4 0l.5-.4c.2-.1.4-.1.5 0l1.5.7c.2.1.3.3.3.5-.1.6-.6 1.2-1.2 1.3-.7.1-2-.1-3.6-1.2-1.6-1.1-2.6-2.7-2.8-3.7-.2-.7.1-1.4.4-1.8Z"/>'
   };
 
   function svgIcon(name, size) {
@@ -121,12 +136,30 @@
     return (party.transactions || []).reduce((sum, tx) => sum + (tx.type === "GOT" ? tx.amount : -tx.amount), 0);
   }
   function balanceLabel(balance, short) {
-    if (balance > 0) return short ? "You'll Give" : "You will give";
-    if (balance < 0) return short ? "You'll Get" : "You will get";
-    return short ? "Settled" : "Settled up";
+    if (balance < 0) return short ? "Customer Due" : "CUSTOMER DUE";
+    if (balance > 0) return short ? "Received" : "PAYMENT RECEIVED";
+    return short ? "Settled" : "PAYMENT RECEIVED";
   }
   function balanceColor(balance) {
-    return balance > 0 ? "text-green" : balance < 0 ? "text-red" : "";
+    return balance < 0 ? "text-red" : "text-green";
+  }
+  function timelineDateTime(value) {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "Date unavailable";
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const targetStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const dayDiff = Math.round((todayStart - targetStart) / 86400000);
+    const timePart = date.toLocaleString("en-IN", {
+      hour: "2-digit", minute: "2-digit", hour12: true
+    }).replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
+    if (dayDiff === 0) return "Today • " + timePart;
+    if (dayDiff === 1) return "Yesterday • " + timePart;
+    const datePart = date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" });
+    return datePart + " • " + timePart;
+  }
+  function isValidIndianMobile(value) {
+    return /^[6-9]\d{9}$/.test(String(value || ""));
   }
   function activeType() { return state.activeTab === "suppliers" ? "supplier" : "customer"; }
   function initials(name) {
@@ -585,19 +618,19 @@
   }
 
   function renderSummary() {
-    let give = 0;
-    let get = 0;
+    let received = 0;
+    let due = 0;
     let count = 0;
     state.parties.forEach((party) => {
       if (party.type === activeType()) count += 1;
       const balance = balanceOf(party);
-      if (balance > 0) give += balance;
-      else if (balance < 0) get += Math.abs(balance);
+      if (balance < 0) due += Math.abs(balance);
+      else if (balance > 0) received += balance;
     });
     elements.summary.innerHTML =
       '<div class="summary-totals">' +
-        '<div class="summary-total"><span class="summary-label">Total You Will Give</span><strong class="summary-amount text-green">' + money(give) + '</strong></div>' +
-        '<div class="summary-total"><span class="summary-label">Total You Will Get</span><strong class="summary-amount text-red">' + money(get) + '</strong></div>' +
+        '<div class="summary-total"><span class="summary-label">Total Due</span><strong class="summary-amount text-red">' + money(due) + '</strong></div>' +
+        '<div class="summary-total"><span class="summary-label">Total Received</span><strong class="summary-amount text-green">' + money(received) + '</strong></div>' +
         '<div class="summary-total"><span class="summary-label">' + (activeType() === "customer" ? "Customers" : "Suppliers") + '</span><strong class="summary-amount text-blue">' + count + '</strong></div>' +
       '</div><div class="summary-actions">' +
         '<button class="summary-action" type="button" data-action="report"><span class="action-glyph">' + svgIcon("report", 16) + '</span>VIEW REPORT</button>' +
@@ -643,13 +676,20 @@
 
     elements.list.innerHTML = parties.map((party, index) => {
       const balance = balanceOf(party);
-      const badgeClass = balance > 0 ? "badge-give" : balance < 0 ? "badge-get" : "";
+      const isDue = balance < 0;
+      const isPaid = balance > 0;
+      const statusText = isDue ? "Customer Due" : (isPaid ? "Received" : "Settled");
+      const badgeText = isDue ? "DUE" : (isPaid ? "PAID" : "CLEAR");
+      const badgeClass = isDue ? "badge-due" : (isPaid ? "badge-paid" : "badge-clear");
+      const amountClass = isDue ? "text-red" : (isPaid ? "text-green" : "text-neutral");
+      const cardTone = isDue ? "tone-due" : (isPaid ? "tone-paid" : "");
       const addr = party.address || party.village || "";
-      return '<article class="party-row" data-action="open-party" data-id="' + esc(party.id) + '" tabindex="0" role="button" aria-label="Open ' + esc(party.name) + '">' +
+      return '<article class="party-row ' + cardTone + '" data-action="open-party" data-id="' + esc(party.id) + '" tabindex="0" role="button" aria-label="Open ' + esc(party.name) + '">' +
         '<span class="avatar ' + (index % 2 ? "alt" : "") + '">' + esc(initials(party.name)) + '</span>' +
         '<span class="party-main"><span class="party-name">' + esc(party.name) + '</span><span class="party-time">' +
           (addr ? esc(addr) + " · " : "") + esc(relativeTime(party.updatedAt)) + '</span></span>' +
-        '<span class="party-balance"><strong class="' + balanceColor(balance) + '">' + money(balance) + '</strong><span class="' + badgeClass + '">' + balanceLabel(balance, true) + '</span></span>' +
+        '<span class="party-balance"><strong class="' + amountClass + '">' + money(balance) + '</strong>' +
+          '<span class="party-status-row"><small class="party-status-label">' + statusText + '</small><span class="party-status-badge ' + badgeClass + '">' + badgeText + '</span></span></span>' +
       "</article>";
     }).join("");
   }
@@ -660,72 +700,148 @@
     const party = getParty();
     if (!party) { activePartyId = null; return; }
     const balance = balanceOf(party);
-    const sorted = (party.transactions || []).slice().sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    const isDue = balance < 0;
+    const isPaid = balance > 0;
+    const indexed = (party.transactions || []).map((tx, idx) => ({
+      tx,
+      idx,
+      time: new Date(tx.timestamp).getTime() || 0
+    }));
+    const chronological = indexed.slice().sort((a, b) => (a.time - b.time) || (a.idx - b.idx));
 
     let running = 0;
     const runningBalances = new Map();
-    (party.transactions || []).slice().sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
-      .forEach((tx) => {
-        running += tx.type === "GOT" ? tx.amount : -tx.amount;
-        runningBalances.set(tx.id, running);
-      });
+    chronological.forEach(({ tx }) => {
+      running += tx.type === "GOT" ? tx.amount : -tx.amount;
+      runningBalances.set(tx.id, running);
+    });
 
-    const txCards = sorted.length ? sorted.map((tx) => {
+    const ordered = txSortOrder === "asc" ? chronological : chronological.slice().reverse();
+
+    const txTimeline = ordered.length ? '<div class="timeline-list">' + ordered.map(({ tx }, idx) => {
       const txBalance = runningBalances.get(tx.id) || 0;
-      const gave = tx.type === "GAVE" ? money(tx.amount) : "—";
-      const got = tx.type === "GOT" ? money(tx.amount) : "—";
-      return '<article class="transaction-card" data-action="edit-transaction" data-id="' + esc(tx.id) + '" tabindex="0" role="button" aria-label="Edit transaction ' + esc(money(tx.amount)) + '">' +
-        '<div class="transaction-details"><div class="transaction-time">' + esc(dateTime(tx.timestamp)) + '</div>' +
-          (tx.note ? '<div class="transaction-note">' + esc(tx.note) + '</div>' : "") +
-          '<span class="running-balance">Bal. ' + money(txBalance) + '</span></div>' +
-        '<div class="transaction-amount">' + (tx.type === "GAVE" ? '<span class="text-red">' + gave + "</span>" : "—") + '</div>' +
-        '<div class="transaction-amount got">' + (tx.type === "GOT" ? '<span class="text-green">' + got + "</span>" : "—") + '</div>' +
-      "</article>";
-    }).join("") : '<div class="detail-empty">No entries yet.<br>Tap Payment Update or use the buttons below to record an amount.</div>';
+      const isTxDue = tx.type === "GAVE";
+      const balPrefix = txBalance < 0 ? "Balance: " + money(txBalance) : (txBalance > 0 ? "Advance: " + money(txBalance) : "Balance: ₹0");
+      return '<article class="timeline-item ' + (isTxDue ? "is-due" : "is-paid") + '" style="--tx-delay:' + Math.min(idx, 8) * 35 + 'ms" data-action="edit-transaction" data-id="' + esc(tx.id) + '" tabindex="0" role="button" aria-label="Edit ' + (isTxDue ? "Add Due" : "Payment Received") + ' ' + esc(money(tx.amount)) + '">' +
+        '<div class="timeline-rail" aria-hidden="true"><span class="timeline-dot"></span><span class="timeline-line"></span></div>' +
+        '<div class="timeline-card">' +
+          '<div class="timeline-card-top">' +
+            '<span class="timeline-date">' + esc(timelineDateTime(tx.timestamp)) + '</span>' +
+            '<span class="timeline-tag">' + (isTxDue ? "DUE" : "PAID") + '</span>' +
+          '</div>' +
+          '<div class="timeline-main">' +
+            '<div class="timeline-copy">' +
+              '<strong class="timeline-type">' + (isTxDue ? "Add Due" : "Payment Received") + '</strong>' +
+              (tx.note ? '<p class="timeline-note">' + esc(tx.note) + '</p>' : "") +
+            '</div>' +
+            '<div class="timeline-right">' +
+              '<strong class="timeline-amount">' + money(tx.amount) + '</strong>' +
+              '<span class="timeline-balance">' + esc(balPrefix) + '</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
+    }).join("") + '</div>'
+      : '<div class="detail-empty">' +
+          '<svg class="empty-illustration" viewBox="0 0 96 96" fill="none" aria-hidden="true">' +
+            '<circle cx="48" cy="48" r="40" fill="currentColor" opacity="0.1"/>' +
+            '<rect x="26" y="24" width="44" height="48" rx="10" stroke="currentColor" stroke-width="2.4"/>' +
+            '<path d="M36 38h24M36 48h16M36 58h12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
+          '</svg>' +
+          '<strong>No transactions recorded yet</strong>' +
+          '<p>Add a due amount or receive payment to start tracking activity.</p>' +
+        '</div>';
 
-    const addr = party.address || party.village || "Not added";
-    const phoneText = party.phone || "Not added";
-    const notesText = party.notes || "No notes added";
+    const balanceHeading = isDue ? "CUSTOMER DUE" : "PAYMENT RECEIVED";
+    const balanceSub = isDue ? "Pending Collection" : (isPaid ? "Advance Balance" : "All Dues Cleared");
+    const balanceClass = isDue ? "is-due" : "is-paid";
+    const statusPillText = isDue ? "PENDING" : (isPaid ? "PAID" : "SETTLED");
+    const settleActionMarkup = isDue
+      ? '<button class="settle-hero-btn ripple-btn" type="button" data-action="open-settle">' +
+          '<span class="settle-btn-icon" aria-hidden="true">' + svgIcon("checkCircle", 19) + '</span>' +
+          '<span class="settle-btn-copy"><strong>Mark as Settled</strong><small>Clear full ' + money(balance) + ' due in one tap</small></span>' +
+          '<span class="settle-btn-pill">SETTLE</span>' +
+        '</button>'
+      : (balance === 0
+          ? '<div class="settled-status-banner">' + svgIcon("checkCircle", 17) + '<span>Account settled — zero balance pending</span></div>'
+          : "");
 
     elements.detail.innerHTML =
-      '<header class="detail-header"><div class="detail-top">' +
-        '<button class="back-button" type="button" data-action="back" aria-label="Back">←</button>' +
-        '<div class="detail-person"><span class="avatar">' + esc(initials(party.name)) + '</span><span class="detail-person-copy"><strong>' + esc(party.name) + '</strong>' +
-          '<span>Updated ' + esc(relativeTime(party.updatedAt)) + '</span></span></div>' +
-        '<div class="detail-header-actions"><button class="detail-icon-button" type="button" data-action="call" aria-label="Call" title="Call">' + svgIcon("phone", 18) + '</button>' +
-          '<button class="detail-icon-button" type="button" data-action="party-menu" aria-label="More options" title="Options">' + svgIcon("dots", 19) + '</button></div>' +
-      '</div><div class="balance-card"><span>' + balanceLabel(balance, false) + '</span><strong class="' + balanceColor(balance) + '">' + money(balance) + '</strong></div></header>' +
-      '<div class="detail-content-wrap">' +
-        '<section class="detail-info-card" aria-label="Customer information">' +
-          '<div class="detail-info-grid">' +
-            '<div class="detail-info-item"><small>Phone Number</small><span>' + esc(phoneText) + '</span></div>' +
-            '<div class="detail-info-item"><small>Address / Village</small><span>' + esc(addr) + '</span></div>' +
-            '<div class="detail-info-item"><small>Created Date</small><span>' + esc(dateTime(party.createdAt || party.updatedAt)) + '</span></div>' +
-            '<div class="detail-info-item"><small>Last Updated</small><span>' + esc(dateTime(party.updatedAt)) + '</span></div>' +
-            '<div class="detail-info-item" style="grid-column:1/-1"><small>Notes</small><span>' + esc(notesText) + '</span></div>' +
+      '<header class="detail-header">' +
+        '<div class="detail-header-inner">' +
+          '<button class="back-button" type="button" data-action="back" aria-label="Back to customer list">←</button>' +
+          '<div class="detail-person">' +
+            '<span class="avatar">' + esc(initials(party.name)) + '</span>' +
+            '<div class="detail-person-copy">' +
+              '<strong>' + esc(party.name) + '</strong>' +
+              '<span>Updated ' + esc(relativeTime(party.updatedAt)) + '</span>' +
+            '</div>' +
           '</div>' +
-          '<div class="detail-action-buttons">' +
-            '<button class="detail-btn primary" type="button" data-action="payment-update">' + svgIcon("wallet", 15) + '<span>Payment</span></button>' +
-            '<button class="detail-btn" type="button" data-action="edit-party">' + svgIcon("edit", 15) + '<span>Edit</span></button>' +
-            '<button class="detail-btn danger" type="button" data-action="delete-party">' + svgIcon("trash", 15) + '<span>Delete</span></button>' +
+          '<div class="detail-header-actions">' +
+            '<button class="detail-icon-button" type="button" data-action="call" aria-label="Call customer" title="Call">' + svgIcon("phone", 18) + '</button>' +
+            '<button class="detail-icon-button" type="button" data-action="party-menu" aria-label="Customer menu" title="Menu">' + svgIcon("dots", 20) + '</button>' +
           '</div>' +
-        '</section>' +
-        '<div class="quick-actions">' +
-          '<button class="quick-action" type="button" data-action="party-report"><b>' + svgIcon("report", 17) + '</b>Report</button>' +
-          '<button class="quick-action" type="button" data-action="reminder"><b>◉</b>Reminder</button>' +
-          '<button class="quick-action" type="button" data-action="sms"><b>' + svgIcon("message", 17) + '</b>SMS</button>' +
         '</div>' +
-        '<div class="transactions-wrap"><div class="transaction-head"><span>TRANSACTION HISTORY</span><span>YOU GAVE</span><span>YOU GOT</span></div>' + txCards + '</div>' +
-      '</div>' +
-      '<div class="fixed-actions"><button class="gave-button" type="button" data-action="new-transaction" data-type="GAVE">YOU GAVE ₹</button>' +
-        '<button class="got-button" type="button" data-action="new-transaction" data-type="GOT">YOU GOT ₹</button></div>';
+      '</header>' +
+      '<div class="detail-dashboard">' +
+        '<aside class="detail-left-col">' +
+          '<section class="premium-balance-card ' + balanceClass + '" aria-label="Customer balance">' +
+            '<div class="balance-card-top">' +
+              '<span class="balance-card-eyebrow">' + balanceHeading + '</span>' +
+              '<span class="balance-status-chip"><i aria-hidden="true"></i>' + statusPillText + '</span>' +
+            '</div>' +
+            '<strong class="balance-card-amount">' + money(balance) + '</strong>' +
+            '<span class="balance-card-sub">' + balanceSub + '</span>' +
+            settleActionMarkup +
+          '</section>' +
+          '<div class="detail-quick-strip" role="group" aria-label="Customer quick actions">' +
+            '<button class="action-tile action-tile-whatsapp ripple-btn" type="button" data-action="reminder">' +
+              '<span class="action-tile-circle" aria-hidden="true">' + svgIcon("whatsapp", 18) + '</span>' +
+              '<span class="action-tile-copy"><strong>WhatsApp</strong><small>Send message</small></span>' +
+            '</button>' +
+            '<button class="action-tile action-tile-sms ripple-btn" type="button" data-action="call">' +
+              '<span class="action-tile-circle" aria-hidden="true">' + svgIcon("phone", 17) + '</span>' +
+              '<span class="action-tile-copy"><strong>Call</strong><small>' + (party.phone ? esc(party.phone) : "Dial customer") + '</small></span>' +
+            '</button>' +
+            '<button class="action-tile action-tile-report ripple-btn" type="button" data-action="party-report">' +
+              '<span class="action-tile-circle" aria-hidden="true">' + svgIcon("report", 17) + '</span>' +
+              '<span class="action-tile-copy"><strong>Export</strong><small>Generate PDF</small></span>' +
+            '</button>' +
+          '</div>' +
+          '<div class="detail-floating-actions" role="group" aria-label="Transaction actions">' +
+            '<button class="action-card-btn action-due ripple-btn" type="button" data-action="new-transaction" data-type="GAVE">' +
+              '<span class="action-card-icon" aria-hidden="true">' + svgIcon("plus", 18) + '</span>' +
+              '<span class="action-card-text"><strong>+ Add Due</strong><small>Customer owes money</small></span>' +
+            '</button>' +
+            '<button class="action-card-btn action-receive ripple-btn" type="button" data-action="new-transaction" data-type="GOT">' +
+              '<span class="action-card-icon" aria-hidden="true">' + svgIcon("check", 18) + '</span>' +
+              '<span class="action-card-text"><strong>Receive</strong><small>Record payment</small></span>' +
+            '</button>' +
+          '</div>' +
+        '</aside>' +
+        '<section class="detail-right-col" aria-label="Transaction history">' +
+          '<div class="timeline-header">' +
+            '<h3>Transaction History</h3>' +
+            '<div class="timeline-meta">' +
+              '<button class="timeline-sort-btn" type="button" data-action="toggle-tx-sort" aria-label="Toggle transaction sort order">' +
+                (txSortOrder === "desc" ? "Latest first ↓" : "Oldest first ↑") +
+              '</button>' +
+              '<span class="timeline-count">' + ordered.length + (ordered.length === 1 ? " entry" : " entries") + '</span>' +
+            '</div>' +
+          '</div>' +
+          txTimeline +
+        '</section>' +
+      '</div>';
   }
 
   /* ===================== MODALS & PARTY / VILLAGE FORM ===================== */
-  function modal(title, content, centered) {
-    elements.modal.innerHTML = '<div class="modal-backdrop" data-action="close-modal"><section class="modal-sheet ' +
+  function modal(title, content, centered, subtitle, backdropClass) {
+    elements.modal.innerHTML = '<div class="modal-backdrop ' + (backdropClass || "") + '" data-action="close-modal"><section class="modal-sheet ' +
       (centered ? "centered" : "") + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
-      '<div class="modal-heading"><h2>' + esc(title) + '</h2><button class="close-modal" type="button" data-action="close-modal" aria-label="Close">×</button></div>' +
+      (backdropClass ? '<div class="sheet-grabber" aria-hidden="true"></div>' : "") +
+      '<div class="modal-heading"><div class="modal-heading-copy"><h2>' + esc(title) + '</h2>' +
+      (subtitle ? '<p class="modal-subtitle">' + esc(subtitle) + '</p>' : "") +
+      '</div><button class="close-modal" type="button" data-action="close-modal" aria-label="Close">×</button></div>' +
       content + "</section></div>";
     const first = $("input, select, textarea", elements.modal);
     if (first && first.tagName === "INPUT") setTimeout(() => first.focus(), 30);
@@ -751,41 +867,75 @@
     const isPresetVillage = VILLAGES.includes(savedAddress) && savedAddress !== "Other";
     const selectedVillage = isPresetVillage ? savedAddress : (savedAddress ? "Other" : "");
     const currentBal = party ? balanceOf(party) : 0;
-    const initGive = currentBal > 0 ? roundMoney(currentBal) : 0;
-    const initGet = currentBal < 0 ? roundMoney(Math.abs(currentBal)) : 0;
+    const initDue = currentBal < 0 ? roundMoney(Math.abs(currentBal)) : 0;
+    const initReceive = currentBal > 0 ? roundMoney(currentBal) : 0;
+    const entityTitle = activeType() === "customer" ? "Customer" : "Supplier";
 
-    modal(isEdit ? "Edit " + activeType() : "Add " + activeType(),
-      '<form id="party-form" novalidate data-edit-id="' + (party ? esc(party.id) : "") + '">' +
-        '<label class="field">Customer name <span class="required-mark">*</span><input name="name" maxlength="80" required value="' + esc(party ? party.name : "") + '" placeholder="e.g. Ramesh Kumar"></label>' +
+    modal(
+      isEdit ? "Edit " + entityTitle : "Add New " + entityTitle,
+      '<form id="party-form" class="party-form-layout" novalidate data-edit-id="' + (party ? esc(party.id) : "") + '" data-init-due="' + esc(initDue) + '" data-init-receive="' + esc(initReceive) + '">' +
+        '<label class="field party-name-field">Customer name <span class="required-mark">*</span>' +
+          '<input name="name" maxlength="80" required value="' + esc(party ? party.name : "") + '" placeholder="e.g. Ramesh Kumar">' +
+        '</label>' +
         '<div class="party-contact-grid">' +
-          '<div class="field village-field"><label class="field-label" for="village-search">Address / Village <span>Optional</span></label>' +
+          '<div class="field village-field"><label class="field-label" for="village-search">Village <span class="required-mark">*</span></label>' +
             '<div class="village-picker" id="village-picker"><div class="village-input-wrap">' +
-              '<input id="village-search" name="villageSearch" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="village-options" ' +
+              '<input id="village-search" name="villageSearch" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="village-options" aria-describedby="village-error" ' +
                 'placeholder="Search or choose a village" value="' + esc(selectedVillage) + '">' +
               '<button class="village-chevron" type="button" data-action="toggle-villages" aria-label="Show villages" aria-expanded="false">' +
                 '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' +
               '</button>' +
-              '<input type="hidden" name="village" value="' + esc(selectedVillage) + '">' +
+              '<input type="hidden" name="village" required value="' + esc(selectedVillage) + '">' +
             '</div><div class="village-options" id="village-options" role="listbox" hidden></div></div>' +
-            '<label class="field custom-village"' + (selectedVillage === "Other" ? "" : " hidden") + '>Enter address / village name <span class="required-mark">*</span>' +
+            '<label class="field custom-village"' + (selectedVillage === "Other" ? "" : " hidden") + '>Enter village name <span class="required-mark">*</span>' +
               '<input name="customVillage" maxlength="120" value="' +
-              esc(selectedVillage === "Other" && savedAddress !== "Other" ? savedAddress : "") + '" placeholder="Type village, city, or full address"' +
-              (selectedVillage === "Other" ? " required" : "") + ' aria-describedby="party-form-error"></label>' +
+              esc(selectedVillage === "Other" && savedAddress !== "Other" ? savedAddress : "") + '" placeholder="Type village or city name"' +
+              (selectedVillage === "Other" ? " required" : "") + ' aria-describedby="village-error"></label>' +
+            '<p class="field-inline-error" id="village-error" role="alert" hidden></p>' +
           '</div>' +
           '<div class="field phone-field"><label class="field-label" for="party-phone">Phone number <span>Optional</span></label>' +
-            '<input id="party-phone" name="phone" type="tel" inputmode="tel" maxlength="24" value="' + esc(party ? party.phone : "") + '" placeholder="10-digit mobile number">' +
-            '<small class="field-hint">Used for quick call, SMS, and payment reminders.</small>' +
+            '<input id="party-phone" name="phone" type="tel" inputmode="numeric" maxlength="10" value="' + esc(party ? party.phone : "") + '" placeholder="10-digit Indian mobile" aria-describedby="phone-error">' +
+            '<small class="field-hint">Optional. Must start with 6, 7, 8, or 9.</small>' +
+            '<p class="field-inline-error" id="phone-error" role="alert" hidden></p>' +
           '</div>' +
         '</div>' +
         '<div class="party-amount-grid">' +
-          '<label class="field">Amount you will give (₹)<input name="youWillGive" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(initGive) + '" placeholder="0"></label>' +
-          '<label class="field">Amount you will get (₹)<input name="youWillGet" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(initGet) + '" placeholder="0"></label>' +
+          '<label class="amount-card amount-card-due" for="field-add-due">' +
+            '<span class="amount-card-head">' +
+              '<span class="amount-card-title"><span class="amount-dot due-dot" aria-hidden="true"></span><span>ADD DUE (₹)</span></span>' +
+              '<span class="amount-badge due-badge">DUE</span>' +
+            '</span>' +
+            '<span class="amount-card-helper">Money customer has to pay you</span>' +
+            '<span class="amount-card-input-wrap">' +
+              '<span class="amount-card-currency due-currency" aria-hidden="true">₹</span>' +
+              '<input id="field-add-due" name="youWillGet" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(initDue) + '" placeholder="0">' +
+            '</span>' +
+          '</label>' +
+          '<label class="amount-card amount-card-receive" for="field-receive">' +
+            '<span class="amount-card-head">' +
+              '<span class="amount-card-title"><span class="amount-dot receive-dot" aria-hidden="true"></span><span>RECEIVE (₹)</span></span>' +
+              '<span class="amount-badge receive-badge">PAID</span>' +
+            '</span>' +
+            '<span class="amount-card-helper">Money received from customer</span>' +
+            '<span class="amount-card-input-wrap">' +
+              '<span class="amount-card-currency receive-currency" aria-hidden="true">₹</span>' +
+              '<input id="field-receive" name="youWillGive" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(initReceive) + '" placeholder="0">' +
+            '</span>' +
+          '</label>' +
         '</div>' +
-        '<label class="field">Notes <span>Optional</span><textarea name="notes" maxlength="300" placeholder="Add notes or item details…">' + esc(party ? (party.notes || "") : "") + '</textarea></label>' +
+        '<label class="field party-notes-field">Notes <span>Optional</span><textarea name="notes" maxlength="300" placeholder="Add notes or item details…">' + esc(party ? (party.notes || "") : "") + '</textarea></label>' +
         '<p class="form-error" id="party-form-error" role="alert" hidden></p>' +
-        '<button class="modal-primary magenta" type="submit">' + (isEdit ? "SAVE CHANGES" : "ADD " + activeType().toUpperCase()) + '</button>' +
+        '<div class="party-submit-wrap">' +
+          '<button class="party-submit-btn" id="party-submit-btn" type="submit">' +
+            '<span class="btn-spinner" aria-hidden="true"></span>' +
+            '<span class="btn-label">' + (isEdit ? "Save Changes" : "+ Add " + entityTitle) + '</span>' +
+          '</button>' +
+        '</div>' +
         (isEdit ? '<button class="modal-danger" type="button" data-action="delete-party">DELETE ' + activeType().toUpperCase() + '</button>' : "") +
-      "</form>");
+      "</form>",
+      false,
+      isEdit ? "Update " + activeType() + " details and due balances." : "Create a customer account and track due balances."
+    );
     renderVillageOptions("");
   }
 
@@ -869,36 +1019,108 @@
     });
   }
 
-  function showPartyFormError(message, invalidField) {
-    const error = $("#party-form-error", elements.modal);
-    if (error) {
-      error.textContent = message;
-      error.hidden = !message;
+  function showVillageError(message, invalidField) {
+    const err = $("#village-error", elements.modal);
+    if (err) {
+      err.textContent = message || "";
+      err.hidden = !message;
     }
-    $$(".field [aria-invalid='true']", elements.modal).forEach((field) => field.removeAttribute("aria-invalid"));
     if (invalidField) {
       invalidField.setAttribute("aria-invalid", "true");
       invalidField.focus();
     }
   }
 
+  function showPhoneError(message, invalidField) {
+    const err = $("#phone-error", elements.modal);
+    if (err) {
+      err.textContent = message || "";
+      err.hidden = !message;
+    }
+    if (invalidField) {
+      invalidField.setAttribute("aria-invalid", "true");
+      invalidField.focus();
+    }
+  }
+
+  function showPartyFormError(message, invalidField) {
+    const error = $("#party-form-error", elements.modal);
+    if (error) {
+      error.textContent = message;
+      error.hidden = !message;
+    }
+    if (!message) {
+      showVillageError("", null);
+      showPhoneError("", null);
+    }
+    $$("[aria-invalid='true']", elements.modal).forEach((field) => field.removeAttribute("aria-invalid"));
+    if (invalidField) {
+      invalidField.setAttribute("aria-invalid", "true");
+      invalidField.focus();
+    }
+  }
+
+  function openSettleModal() {
+    const party = getParty();
+    if (!party) return;
+    const balance = balanceOf(party);
+    if (balance >= 0) {
+      notify("No due balance to settle.");
+      return;
+    }
+    const dueAmount = roundMoney(Math.abs(balance));
+    modal(
+      "Settle Account",
+      '<form id="settle-form" class="settle-form">' +
+        '<div class="settle-summary-card">' +
+          '<div class="settle-summary-top">' +
+            '<span class="avatar">' + esc(initials(party.name)) + '</span>' +
+            '<div><strong>' + esc(party.name) + '</strong><small>Full due settlement</small></div>' +
+          '</div>' +
+          '<div class="settle-figures">' +
+            '<div><span>Settling Amount</span><strong class="text-green">' + money(dueAmount) + '</strong></div>' +
+            '<div class="settle-arrow" aria-hidden="true">→</div>' +
+            '<div><span>New Balance</span><strong>₹0</strong></div>' +
+          '</div>' +
+        '</div>' +
+        '<label class="field">Settlement note <span>Optional</span>' +
+          '<input name="note" maxlength="120" value="Full settlement" placeholder="e.g. Paid in full by cash">' +
+        '</label>' +
+        '<button class="settle-confirm-btn ripple-btn" type="submit">' +
+          svgIcon("checkCircle", 18) + '<span>Confirm &amp; Settle ' + money(dueAmount) + '</span>' +
+        '</button>' +
+        '<button class="modal-secondary" type="button" data-action="close-modal">Cancel</button>' +
+      '</form>',
+      false,
+      "Clear all pending dues with one tap — no manual amount entry needed."
+    );
+  }
+
   function openTransactionForm(type, transaction, allowTypeToggle) {
     const editing = Boolean(transaction);
     const txType = transaction ? transaction.type : (type || "GOT");
+    const party = getParty();
+    const currentBal = party ? balanceOf(party) : 0;
+    const currentDue = currentBal < 0 ? roundMoney(Math.abs(currentBal)) : 0;
+    const defaultDt = localDateTimeValue(transaction && transaction.timestamp);
+    const dueHint = !editing && txType === "GOT"
+      ? '<small class="field-hint">Available due balance: <strong>' + money(currentDue) + '</strong></small>'
+      : "";
     const toggleMarkup = allowTypeToggle && !editing
-      ? '<div class="tx-type-toggle" role="group" aria-label="Payment direction">' +
-          '<button class="tx-type-btn got ' + (txType === "GOT" ? "active" : "") + '" type="button" data-action="set-tx-type" data-tx-type="GOT">You Got (+ Give)</button>' +
-          '<button class="tx-type-btn gave ' + (txType === "GAVE" ? "active" : "") + '" type="button" data-action="set-tx-type" data-tx-type="GAVE">You Gave (+ Get)</button>' +
+      ? '<div class="tx-type-toggle" role="group" aria-label="Transaction type">' +
+          '<button class="tx-type-btn gave ' + (txType === "GAVE" ? "active" : "") + '" type="button" data-action="set-tx-type" data-tx-type="GAVE">Add Due</button>' +
+          '<button class="tx-type-btn got ' + (txType === "GOT" ? "active" : "") + '" type="button" data-action="set-tx-type" data-tx-type="GOT">Receive Payment</button>' +
         '</div>'
       : "";
-    modal(editing ? "Edit entry" : (allowTypeToggle ? "Payment update" : (txType === "GOT" ? "You got" : "You gave")),
-      '<form id="transaction-form" data-edit-id="' + (transaction ? esc(transaction.id) : "") + '" data-type="' + txType + '">' +
+    modal(editing ? "Edit Entry" : (allowTypeToggle ? "Payment Update" : (txType === "GOT" ? "Receive Payment" : "Add Due")),
+      '<form id="transaction-form" novalidate data-edit-id="' + (transaction ? esc(transaction.id) : "") + '" data-type="' + txType + '" data-default-dt="' + esc(defaultDt) + '">' +
         toggleMarkup +
         '<label class="field">Amount (₹) <span class="required-mark">*</span><input class="amount-input" name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" required value="' +
-          (transaction ? esc(transaction.amount) : "") + '" placeholder="0.00"></label>' +
+          (transaction ? esc(transaction.amount) : "") + '" placeholder="0.00" aria-describedby="tx-form-error">' + dueHint + '</label>' +
         '<label class="field">Note / details <input name="note" maxlength="160" value="' + esc(transaction ? transaction.note : "") + '" placeholder="What was this for?"></label>' +
-        '<label class="field">Date &amp; time<input name="timestamp" type="datetime-local" required value="' + localDateTimeValue(transaction && transaction.timestamp) + '"></label>' +
-        '<button class="modal-primary ' + (txType === "GOT" ? "" : "magenta") + '" type="submit">SAVE PAYMENT</button>' +
+        '<label class="field">Date &amp; time<input name="timestamp" type="datetime-local" required value="' + defaultDt + '"></label>' +
+        '<p class="form-error" id="tx-form-error" role="alert" hidden></p>' +
+        '<button class="modal-primary ' + (txType === "GOT" ? "" : "magenta") + '" type="submit">' + (txType === "GOT" ? "SAVE PAYMENT RECEIVED" : "SAVE DUE AMOUNT") + '</button>' +
         (editing ? '<button class="modal-danger" type="button" data-action="delete-transaction">DELETE ENTRY</button>' : "") +
       "</form>");
   }
@@ -925,30 +1147,279 @@
       '</div><button class="modal-secondary" type="button" data-action="new-ledger">+ ADD ANOTHER LEDGER</button>');
   }
 
-  function openReport(party) {
-    const parties = party ? [party] : state.parties;
-    const allTransactions = [];
-    parties.forEach((item) => (item.transactions || []).forEach((tx) => allTransactions.push({ party: item, tx })));
-    allTransactions.sort((a, b) => new Date(b.tx.timestamp) - new Date(a.tx.timestamp));
-    const totals = parties.reduce((sum, item) => {
-      (item.transactions || []).forEach((tx) => {
-        if (tx.type === "GOT") sum.got += tx.amount;
-        else sum.gave += tx.amount;
+  function formatCompactMoney(value) {
+    const n = Math.abs(Number(value) || 0);
+    if (n >= 10000000) return "₹" + (n / 10000000).toFixed(1).replace(/\.0$/, "") + "Cr";
+    if (n >= 100000) return "₹" + (n / 100000).toFixed(1).replace(/\.0$/, "") + "L";
+    if (n >= 1000) return "₹" + (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return money(n);
+  }
+
+  function filterTransactionsByRange(entries, range) {
+    if (range === "all") return entries;
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const cutoff = range === "today" ? todayStart
+      : range === "7d" ? todayStart - 6 * 86400000
+      : todayStart - 29 * 86400000;
+    return entries.filter((item) => item.time >= cutoff);
+  }
+
+  function buildReportChartsMarkup(allEntries, totals) {
+    const collected = roundMoney(totals.got);
+    const totalBilled = roundMoney(totals.gave);
+    const pendingInPeriod = Math.max(0, roundMoney(totalBilled - collected));
+    const ringTotal = collected + pendingInPeriod;
+    const rate = totalBilled > 0
+      ? Math.min(100, Math.round((collected / totalBilled) * 100))
+      : (collected > 0 ? 100 : 0);
+
+    const radius = 46;
+    const circumference = 2 * Math.PI * radius;
+    const greenLen = ringTotal > 0 ? (collected / ringTotal) * circumference : 0;
+    const redLen = ringTotal > 0 ? Math.max(0, circumference - greenLen) : 0;
+
+    const donutSvg =
+      '<svg class="report-donut-svg" viewBox="0 0 120 120" role="img" aria-label="Collection overview chart">' +
+        '<circle cx="60" cy="60" r="' + radius + '" fill="none" stroke="var(--line)" stroke-width="14"/>' +
+        (ringTotal > 0 && redLen > 0
+          ? '<circle cx="60" cy="60" r="' + radius + '" fill="none" stroke="#EF4444" stroke-width="14" stroke-dasharray="' +
+            circumference.toFixed(2) + '" stroke-dashoffset="0" transform="rotate(-90 60 60)"/>'
+          : "") +
+        (ringTotal > 0 && greenLen > 0
+          ? '<circle cx="60" cy="60" r="' + radius + '" fill="none" stroke="#22C55E" stroke-width="14" stroke-linecap="round" stroke-dasharray="' +
+            greenLen.toFixed(2) + ' ' + circumference.toFixed(2) + '" transform="rotate(-90 60 60)"/>'
+          : "") +
+        '<text x="60" y="57" text-anchor="middle" class="donut-pct">' + rate + '%</text>' +
+        '<text x="60" y="72" text-anchor="middle" class="donut-sub">Collected</text>' +
+      '</svg>';
+
+    // 7-day grouped bar chart
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const buckets = [];
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const start = todayStart - offset * 86400000;
+      const end = start + 86400000;
+      const d = new Date(start);
+      const label = offset === 0 ? "Today" : d.toLocaleDateString("en-IN", { weekday: "short" });
+      let due = 0;
+      let got = 0;
+      allEntries.forEach((entry) => {
+        if (entry.time >= start && entry.time < end) {
+          if (entry.tx.type === "GAVE") due += entry.tx.amount;
+          else got += entry.tx.amount;
+        }
       });
+      buckets.push({ label, due: roundMoney(due), got: roundMoney(got) });
+    }
+    const maxDay = Math.max(1, ...buckets.map((b) => Math.max(b.due, b.got)));
+    const has7dActivity = buckets.some((b) => b.due > 0 || b.got > 0);
+    const chartBottom = 140;
+    const chartHeight = 112;
+    const colWidth = 56;
+    const barW = 14;
+
+    const barsSvg = buckets.map((b, i) => {
+      const cx = 24 + i * colWidth;
+      const dueH = b.due > 0 ? Math.max(5, (b.due / maxDay) * chartHeight) : 0;
+      const gotH = b.got > 0 ? Math.max(5, (b.got / maxDay) * chartHeight) : 0;
+      const dueY = chartBottom - dueH;
+      const gotY = chartBottom - gotH;
+      return '<g>' +
+        '<title>' + esc(b.label) + ': Due ' + esc(money(b.due)) + ' · Received ' + esc(money(b.got)) + '</title>' +
+        (dueH > 0 ? '<rect x="' + cx + '" y="' + dueY.toFixed(1) + '" width="' + barW + '" height="' + dueH.toFixed(1) + '" rx="5" fill="url(#barDueGrad)"/>' : '<rect x="' + cx + '" y="' + (chartBottom - 3) + '" width="' + barW + '" height="3" rx="1.5" fill="var(--line)"/>') +
+        (gotH > 0 ? '<rect x="' + (cx + barW + 4) + '" y="' + gotY.toFixed(1) + '" width="' + barW + '" height="' + gotH.toFixed(1) + '" rx="5" fill="url(#barGotGrad)"/>' : '<rect x="' + (cx + barW + 4) + '" y="' + (chartBottom - 3) + '" width="' + barW + '" height="3" rx="1.5" fill="var(--line)"/>') +
+        '<text x="' + (cx + barW + 2) + '" y="160" text-anchor="middle" class="bar-day-label">' + esc(b.label) + '</text>' +
+      '</g>';
+    }).join("");
+
+    const barChartSvg =
+      '<svg class="report-bar-svg" viewBox="0 0 424 172" role="img" aria-label="7-day due and payment activity chart">' +
+        '<defs>' +
+          '<linearGradient id="barDueGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f87171"/><stop offset="100%" stop-color="#dc2626"/></linearGradient>' +
+          '<linearGradient id="barGotGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4ade80"/><stop offset="100%" stop-color="#16a34a"/></linearGradient>' +
+        '</defs>' +
+        '<line x1="16" y1="28" x2="408" y2="28" stroke="var(--line)" stroke-dasharray="4 4"/>' +
+        '<line x1="16" y1="65" x2="408" y2="65" stroke="var(--line)" stroke-dasharray="4 4"/>' +
+        '<line x1="16" y1="103" x2="408" y2="103" stroke="var(--line)" stroke-dasharray="4 4"/>' +
+        '<line x1="16" y1="140" x2="408" y2="140" stroke="var(--line)"/>' +
+        barsSvg +
+      '</svg>';
+
+    return '<div class="report-charts-grid">' +
+      '<section class="report-chart-card">' +
+        '<div class="report-chart-head"><h4>Collection Ratio</h4><span class="report-chip">' + rate + '% collected</span></div>' +
+        '<div class="report-donut-wrap">' +
+          donutSvg +
+          '<div class="report-donut-legend">' +
+            '<div class="legend-item"><span class="legend-dot is-green"></span><div><small>Received</small><strong>' + money(collected) + '</strong></div></div>' +
+            '<div class="legend-item"><span class="legend-dot is-red"></span><div><small>Uncollected</small><strong>' + money(pendingInPeriod) + '</strong></div></div>' +
+            '<div class="legend-item"><span class="legend-dot is-blue"></span><div><small>Total Billed</small><strong>' + money(totalBilled) + '</strong></div></div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+      '<section class="report-chart-card">' +
+        '<div class="report-chart-head"><h4>Last 7 Days Activity</h4>' +
+          '<div class="bar-legend-inline"><span><i class="dot-red"></i>Due</span><span><i class="dot-green"></i>Paid</span></div>' +
+        '</div>' +
+        (has7dActivity
+          ? barChartSvg + '<p class="report-chart-foot">Peak daily volume: <strong>' + formatCompactMoney(maxDay) + '</strong></p>'
+          : '<div class="report-chart-empty">No activity recorded in the last 7 days.</div>') +
+      '</section>' +
+    '</div>';
+  }
+
+  function buildReportInsightsMarkup(parties) {
+    const dueCustomers = parties
+      .map((p) => ({ party: p, due: balanceOf(p) < 0 ? roundMoney(Math.abs(balanceOf(p))) : 0 }))
+      .filter((item) => item.due > 0)
+      .sort((a, b) => b.due - a.due)
+      .slice(0, 5);
+
+    const maxCustomerDue = Math.max(1, ...dueCustomers.map((d) => d.due));
+    const customerRows = dueCustomers.length
+      ? dueCustomers.map(({ party: p, due }) => {
+          const pct = Math.max(8, Math.round((due / maxCustomerDue) * 100));
+          return '<button class="insight-bar-row" type="button" data-action="report-open-party" data-id="' + esc(p.id) + '">' +
+            '<div class="insight-bar-top"><strong>' + esc(p.name) + '</strong><span class="text-red">' + money(due) + '</span></div>' +
+            '<div class="insight-track"><span class="insight-fill is-red" style="width:' + pct + '%"></span></div>' +
+            '<small>' + esc(p.address || p.village || "No village") + '</small>' +
+          '</button>';
+        }).join("")
+      : '<p class="report-empty-note">No pending customer dues right now.</p>';
+
+    const villageMap = new Map();
+    parties.forEach((p) => {
+      const vName = String(p.address || p.village || "Unspecified").trim() || "Unspecified";
+      const cur = villageMap.get(vName) || { name: vName, due: 0, count: 0 };
+      const bal = balanceOf(p);
+      if (bal < 0) cur.due += Math.abs(bal);
+      cur.count += 1;
+      villageMap.set(vName, cur);
+    });
+    const topVillages = Array.from(villageMap.values())
+      .sort((a, b) => (b.due - a.due) || (b.count - a.count))
+      .slice(0, 5);
+    const maxVillageDue = Math.max(1, ...topVillages.map((v) => v.due));
+    const villageRows = topVillages.length
+      ? topVillages.map((v) => {
+          const pct = v.due > 0 ? Math.max(8, Math.round((v.due / maxVillageDue) * 100)) : 4;
+          return '<div class="insight-bar-row is-static">' +
+            '<div class="insight-bar-top"><strong>' + esc(v.name) + '</strong><span>' + (v.due > 0 ? money(v.due) : "Settled") + '</span></div>' +
+            '<div class="insight-track"><span class="insight-fill is-blue" style="width:' + pct + '%"></span></div>' +
+            '<small>' + v.count + (v.count === 1 ? " customer" : " customers") + '</small>' +
+          '</div>';
+        }).join("")
+      : '<p class="report-empty-note">Add customers to see village breakdown.</p>';
+
+    return '<div class="report-insights-grid">' +
+      '<section class="report-chart-card"><div class="report-chart-head"><h4>Top Pending Dues</h4><span class="report-chip is-red">Priority</span></div><div class="insight-bars">' + customerRows + '</div></section>' +
+      '<section class="report-chart-card"><div class="report-chart-head"><h4>Village Breakdown</h4><span class="report-chip">' + villageMap.size + ' areas</span></div><div class="insight-bars">' + villageRows + '</div></section>' +
+    '</div>';
+  }
+
+  function renderReportBody() {
+    const container = $("#report-body", elements.modal);
+    if (!container) return;
+    const singleParty = reportPartyId ? state.parties.find((p) => p.id === reportPartyId) : null;
+    const parties = singleParty ? [singleParty] : state.parties;
+
+    const allEntries = [];
+    parties.forEach((item) => (item.transactions || []).forEach((tx, idx) =>
+      allEntries.push({ party: item, tx, idx, time: new Date(tx.timestamp).getTime() || 0 })));
+    allEntries.sort((a, b) => (b.time - a.time) || (b.idx - a.idx));
+
+    const rangedEntries = filterTransactionsByRange(allEntries, reportRange);
+    const filteredEntries = reportTypeFilter === "all"
+      ? rangedEntries
+      : rangedEntries.filter((entry) => entry.tx.type === reportTypeFilter);
+
+    const totals = rangedEntries.reduce((sum, { tx }) => {
+      if (tx.type === "GOT") { sum.got += tx.amount; sum.gotCount += 1; }
+      else { sum.gave += tx.amount; sum.gaveCount += 1; }
       return sum;
-    }, { got: 0, gave: 0 });
-    const rows = allTransactions.length ? allTransactions.map(({ party: item, tx }) =>
-      '<div class="report-line"><span>' + esc(dateTime(tx.timestamp)) + '<br>' + esc(item.name) +
-        (tx.note ? ' · ' + esc(tx.note) : "") + '</span><strong class="' + (tx.type === "GOT" ? "text-green" : "text-red") +
-        '">' + (tx.type === "GOT" ? "+" : "−") + money(tx.amount) + "</strong></div>"
-    ).join("") : '<p class="modal-copy">No transactions recorded yet.</p>';
-    modal(party ? party.name + " — statement" : "Ledger report",
-      '<div class="report-block"><p class="modal-copy">' + esc(state.businessName) + " · " + (party ? "Customer statement" : "All records") +
-      '</p><div class="report-line"><span>Total you got</span><strong class="text-green">' + money(totals.got) +
-      '</strong></div><div class="report-line"><span>Total you gave</span><strong class="text-red">' + money(totals.gave) +
-      '</strong></div><h3>Entries</h3>' + rows + '</div><button class="modal-primary" type="button" data-action="print">PRINT / SAVE PDF</button>', true);
+    }, { got: 0, gave: 0, gotCount: 0, gaveCount: 0 });
+
+    const netDueTotal = parties.reduce((sum, p) => {
+      const b = balanceOf(p);
+      return b < 0 ? sum + Math.abs(b) : sum;
+    }, 0);
+    const collectionRate = totals.gave > 0
+      ? Math.min(100, Math.round((totals.got / totals.gave) * 100))
+      : (totals.got > 0 ? 100 : 0);
+
+    const rangePills = [
+      { id: "all", label: "All Time" },
+      { id: "today", label: "Today" },
+      { id: "7d", label: "7 Days" },
+      { id: "30d", label: "30 Days" }
+    ].map((item) =>
+      '<button class="report-filter-pill ' + (reportRange === item.id ? "active" : "") + '" type="button" data-action="report-range" data-range="' + item.id + '">' + item.label + '</button>'
+    ).join("");
+
+    const typePills = [
+      { id: "all", label: "All" },
+      { id: "GAVE", label: "Add Due" },
+      { id: "GOT", label: "Received" }
+    ].map((item) =>
+      '<button class="report-filter-pill ' + (reportTypeFilter === item.id ? "active" : "") + '" type="button" data-action="report-type" data-tx-type="' + item.id + '">' + item.label + '</button>'
+    ).join("");
+
+    const statementRows = filteredEntries.length
+      ? filteredEntries.map(({ party: item, tx }) => {
+          const isDue = tx.type === "GAVE";
+          return '<div class="report-statement-row ' + (isDue ? "is-due" : "is-paid") + '">' +
+            '<div class="report-st-left">' +
+              '<span class="report-st-badge ' + (isDue ? "is-due" : "is-paid") + '">' + (isDue ? "DUE" : "PAID") + '</span>' +
+              '<div class="report-st-copy">' +
+                '<strong>' + esc(item.name) + '</strong>' +
+                '<small>' + esc(timelineDateTime(tx.timestamp)) + (tx.note ? ' · ' + esc(tx.note) : "") + '</small>' +
+              '</div>' +
+            '</div>' +
+            '<strong class="report-st-amt ' + (isDue ? "text-red" : "text-green") + '">' + (isDue ? "−" : "+") + money(tx.amount) + '</strong>' +
+          '</div>';
+        }).join("")
+      : '<div class="report-empty-box"><strong>No entries in this filter</strong><p>Try switching the date range or transaction filter above.</p></div>';
+
+    container.innerHTML =
+      '<div class="report-toolbar">' +
+        '<div class="report-pill-group" role="group" aria-label="Date range">' + rangePills + '</div>' +
+        '<div class="report-pill-group" role="group" aria-label="Transaction type">' + typePills + '</div>' +
+      '</div>' +
+      '<div class="report-kpi-grid">' +
+        '<div class="report-kpi kpi-red"><small>Pending Due</small><strong>' + money(netDueTotal) + '</strong><span>Current outstanding</span></div>' +
+        '<div class="report-kpi kpi-orange"><small>Due Added</small><strong>' + money(totals.gave) + '</strong><span>' + totals.gaveCount + ' entries</span></div>' +
+        '<div class="report-kpi kpi-green"><small>Total Received</small><strong>' + money(totals.got) + '</strong><span>' + totals.gotCount + ' payments</span></div>' +
+        '<div class="report-kpi kpi-blue"><small>Collection Rate</small><strong>' + collectionRate + '%</strong><div class="kpi-progress"><i style="width:' + collectionRate + '%"></i></div></div>' +
+      '</div>' +
+      buildReportChartsMarkup(allEntries, totals) +
+      (singleParty ? "" : buildReportInsightsMarkup(parties)) +
+      '<section class="report-statement-card">' +
+        '<div class="report-chart-head"><h4>Statement Entries</h4><span class="report-chip">' + filteredEntries.length + ' shown</span></div>' +
+        '<div class="report-statement-list">' + statementRows + '</div>' +
+      '</section>';
+  }
+
+  function openReport(party) {
+    reportPartyId = party ? party.id : null;
+    reportRange = "all";
+    reportTypeFilter = "all";
+    modal(
+      party ? party.name + " — Statement" : "Ledger Analytics & Report",
+      '<div class="report-dashboard">' +
+        '<div id="report-body" class="report-body"></div>' +
+        '<div class="report-footer-actions">' +
+          '<button class="party-submit-btn ripple-btn" type="button" data-action="print">' + svgIcon("report", 17) + '<span>PRINT / SAVE PDF</span></button>' +
+        '</div>' +
+      '</div>',
+      true,
+      esc(state.businessName) + " · " + (party ? "Customer financial statement" : "Complete business overview") + " · " + dateTime(new Date().toISOString()),
+      "report-modal-backdrop"
+    );
     elements.modal.querySelector(".modal-backdrop").classList.add("print-modal");
     elements.app.classList.add("printing-report");
+    renderReportBody();
   }
 
   function openCashbook() {
@@ -970,8 +1441,8 @@
       (tx.type === "GOT" ? "+" : "−") + money(tx.amount) + "</strong></div>"
     ).join("") : '<p class="modal-copy">No cash entries recorded today.</p>';
     modal("Cashbook · " + today.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
-      '<div class="report-block"><div class="report-line"><span>Cash in (you got)</span><strong class="text-green">' + money(totals.got) +
-      '</strong></div><div class="report-line"><span>Cash out (you gave)</span><strong class="text-red">' + money(totals.gave) +
+      '<div class="report-block"><div class="report-line"><span>Received Today</span><strong class="text-green">' + money(totals.got) +
+      '</strong></div><div class="report-line"><span>Due Added Today</span><strong class="text-red">' + money(totals.gave) +
       '</strong></div><h3>Today’s entries</h3>' + rows + '</div>');
   }
 
@@ -1025,6 +1496,19 @@
       case "cashbook": openCashbook(); break;
       case "report": openReport(null); break;
       case "party-report": if (party) openReport(party); break;
+      case "report-range":
+        reportRange = target.dataset.range || "all";
+        renderReportBody();
+        break;
+      case "report-type":
+        reportTypeFilter = target.dataset.txType || "all";
+        renderReportBody();
+        break;
+      case "report-open-party":
+        activePartyId = target.dataset.id;
+        closeModal();
+        render();
+        break;
       case "print": window.print(); break;
       case "sort":
         sortMode = ({ recent: "amount", amount: "name", name: "recent" })[sortMode];
@@ -1037,6 +1521,10 @@
         break;
       case "select-village": setVillage(target.dataset.value); break;
       case "open-party": activePartyId = target.dataset.id; render(); break;
+      case "toggle-tx-sort":
+        txSortOrder = txSortOrder === "desc" ? "asc" : "desc";
+        renderDetail();
+        break;
       case "back": activePartyId = null; render(); break;
       case "edit-party": if (party) openPartyForm(party); break;
       case "payment-update": openTransactionForm("GOT", null, true); break;
@@ -1050,11 +1538,76 @@
         if (submitBtn) submitBtn.classList.toggle("magenta", txType === "GAVE");
         break;
       }
-      case "party-menu":
-        modal("Customer options", '<button class="modal-primary" type="button" data-action="edit-party">EDIT CUSTOMER DETAILS</button>' +
-          '<button class="modal-secondary" type="button" data-action="party-report">VIEW STATEMENT</button>' +
-          '<button class="modal-danger" type="button" data-action="delete-party">DELETE CUSTOMER</button>');
+      case "open-settle": openSettleModal(); break;
+      case "party-menu": {
+        if (!party) break;
+        const addr = party.address || party.village || "Not added";
+        const phoneText = party.phone || "Not added";
+        const notesText = party.notes || "No notes added";
+        const bal = balanceOf(party);
+        const dueAmt = bal < 0 ? roundMoney(Math.abs(bal)) : 0;
+        const statusClass = bal < 0 ? "is-due" : "is-paid";
+        const statusText = bal < 0 ? ("DUE " + money(bal)) : (bal > 0 ? ("PAID " + money(bal)) : "SETTLED");
+        modal(
+          "Customer Profile",
+          '<div class="profile-sheet-hero ' + statusClass + '">' +
+            '<span class="avatar profile-hero-avatar">' + esc(initials(party.name)) + '</span>' +
+            '<div class="profile-hero-copy">' +
+              '<strong>' + esc(party.name) + '</strong>' +
+              '<span>' + svgIcon("mapPin", 13) + '<span>' + esc(addr) + '</span></span>' +
+            '</div>' +
+            '<span class="profile-hero-pill ' + statusClass + '">' + statusText + '</span>' +
+          '</div>' +
+          '<div class="profile-sheet-tiles">' +
+            '<div class="profile-tile">' +
+              '<span class="profile-tile-icon tone-blue" aria-hidden="true">' + svgIcon("phone", 16) + '</span>' +
+              '<div class="profile-tile-copy"><small>Phone Number</small><span>' + esc(phoneText) + '</span></div>' +
+              (party.phone ? '<button class="profile-tile-chip" type="button" data-action="call">Call</button>' : "") +
+            '</div>' +
+            '<div class="profile-tile">' +
+              '<span class="profile-tile-icon tone-teal" aria-hidden="true">' + svgIcon("mapPin", 16) + '</span>' +
+              '<div class="profile-tile-copy"><small>Village</small><span>' + esc(addr) + '</span></div>' +
+            '</div>' +
+            '<div class="profile-tile-pair">' +
+              '<div class="profile-tile is-compact">' +
+                '<span class="profile-tile-icon tone-indigo" aria-hidden="true">' + svgIcon("calendar", 15) + '</span>' +
+                '<div class="profile-tile-copy"><small>Created Date</small><span>' + esc(dateTime(party.createdAt || party.updatedAt)) + '</span></div>' +
+              '</div>' +
+              '<div class="profile-tile is-compact">' +
+                '<span class="profile-tile-icon tone-amber" aria-hidden="true">' + svgIcon("clock", 15) + '</span>' +
+                '<div class="profile-tile-copy"><small>Last Updated</small><span>' + esc(dateTime(party.updatedAt)) + '</span></div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="profile-tile">' +
+              '<span class="profile-tile-icon tone-violet" aria-hidden="true">' + svgIcon("note", 16) + '</span>' +
+              '<div class="profile-tile-copy"><small>Notes</small><span>' + esc(notesText) + '</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="profile-sheet-section-label">ACCOUNT ACTIONS</div>' +
+          '<div class="profile-sheet-actions">' +
+            (dueAmt > 0 ? '<button class="settle-hero-btn ripple-btn" type="button" data-action="open-settle"><span class="settle-btn-icon" aria-hidden="true">' + svgIcon("checkCircle", 18) + '</span><span class="settle-btn-copy"><strong>Mark as Settled</strong><small>Clear ' + money(dueAmt) + ' full due</small></span><span class="settle-btn-pill">SETTLE</span></button>' : "") +
+            '<button class="profile-action-row ripple-btn" type="button" data-action="edit-party">' +
+              '<span class="profile-action-icon tone-blue" aria-hidden="true">' + svgIcon("edit", 16) + '</span>' +
+              '<span class="profile-action-copy"><strong>Edit Customer</strong><small>Update name, village, phone &amp; notes</small></span>' +
+              '<span class="profile-action-arrow" aria-hidden="true">' + svgIcon("chevronRight", 16) + '</span>' +
+            '</button>' +
+            '<button class="profile-action-row ripple-btn" type="button" data-action="party-report">' +
+              '<span class="profile-action-icon tone-teal" aria-hidden="true">' + svgIcon("report", 16) + '</span>' +
+              '<span class="profile-action-copy"><strong>Export Report</strong><small>View &amp; save PDF statement</small></span>' +
+              '<span class="profile-action-arrow" aria-hidden="true">' + svgIcon("chevronRight", 16) + '</span>' +
+            '</button>' +
+            '<button class="profile-action-row is-danger ripple-btn" type="button" data-action="delete-party">' +
+              '<span class="profile-action-icon tone-red" aria-hidden="true">' + svgIcon("trash", 16) + '</span>' +
+              '<span class="profile-action-copy"><strong>Delete Customer</strong><small>Remove profile and transaction history</small></span>' +
+              '<span class="profile-action-arrow" aria-hidden="true">' + svgIcon("chevronRight", 16) + '</span>' +
+            '</button>' +
+          '</div>',
+          false,
+          "Account details & quick actions",
+          "profile-sheet-backdrop"
+        );
         break;
+      }
       case "call":
         if (party && phoneDigits(party.phone)) window.location.href = "tel:" + encodeURIComponent(phoneDigits(party.phone));
         else if (party) { openPartyForm(party); notify("Add a phone number to call."); }
@@ -1113,7 +1666,15 @@
   function confirmDeleteTransaction() {
     const party = getParty();
     if (!party || !pendingTransactionDeleteId) return;
-    party.transactions = party.transactions.filter((tx) => tx.id !== pendingTransactionDeleteId);
+    const remaining = party.transactions.filter((tx) => tx.id !== pendingTransactionDeleteId);
+    const nextBalance = remaining.reduce((sum, item) => sum + (item.type === "GOT" ? item.amount : -item.amount), 0);
+    if (nextBalance > 0) {
+      pendingTransactionDeleteId = null;
+      closeModal();
+      notify("Cannot delete due entry: received payments cannot exceed due amount.", "warning");
+      return;
+    }
+    party.transactions = remaining;
     pendingTransactionDeleteId = null;
     party.updatedAt = new Date().toISOString();
     closeModal();
@@ -1197,6 +1758,21 @@
     }
   });
 
+  document.addEventListener("pointerdown", (event) => {
+    const btn = event.target.closest(".ripple-btn");
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 1.4;
+    const ripple = document.createElement("span");
+    ripple.className = "btn-ripple";
+    ripple.style.width = size + "px";
+    ripple.style.height = size + "px";
+    ripple.style.left = ((event.clientX ? event.clientX - rect.left : rect.width / 2) - size / 2) + "px";
+    ripple.style.top = ((event.clientY ? event.clientY - rect.top : rect.height / 2) - size / 2) + "px";
+    btn.appendChild(ripple);
+    setTimeout(() => ripple.remove(), 550);
+  });
+
   document.addEventListener("click", (event) => {
     const villagePicker = $("#village-picker", elements.modal);
     if (villagePicker && !villagePicker.contains(event.target)) closeVillageOptions();
@@ -1227,6 +1803,14 @@
   elements.search.addEventListener("input", renderList);
 
   elements.modal.addEventListener("input", (event) => {
+    const txForm = event.target.closest("#transaction-form");
+    if (txForm) {
+      const txErr = $("#tx-form-error", txForm);
+      if (txErr) { txErr.textContent = ""; txErr.hidden = true; }
+      const amtInput = $('input[name="amount"]', txForm);
+      if (amtInput) amtInput.removeAttribute("aria-invalid");
+      return;
+    }
     const form = event.target.closest("#party-form");
     if (!form) return;
     if (event.target.id === "village-search") {
@@ -1242,7 +1826,27 @@
   });
 
   elements.modal.addEventListener("focusin", (event) => {
-    if (event.target.id === "village-search") openVillageOptions("");
+    if (event.target.id === "village-search") {
+      if (skipVillageFocusOpen) {
+        skipVillageFocusOpen = false;
+        return;
+      }
+      openVillageOptions("");
+    }
+  });
+
+  elements.modal.addEventListener("focusout", (event) => {
+    if (event.target.id === "party-phone") {
+      const rawPhone = event.target.value;
+      if (rawPhone.length > 0 && !isValidIndianMobile(rawPhone)) {
+        const err = $("#phone-error", elements.modal);
+        if (err) {
+          err.textContent = "Please enter a valid 10-digit Indian mobile number";
+          err.hidden = false;
+        }
+        event.target.setAttribute("aria-invalid", "true");
+      }
+    }
   });
 
   elements.modal.addEventListener("click", (event) => {
@@ -1298,86 +1902,130 @@
         showPartyFormError("Enter a customer name to continue.", nameInput);
         return;
       }
+
+      const typedAddress = villageSearch.value.trim();
+      if (!villageInput.value && !typedAddress) {
+        showPartyFormError("", null);
+        closeVillageOptions();
+        skipVillageFocusOpen = true;
+        showVillageError("Village is required", villageSearch);
+        return;
+      }
       if (villageInput.value === "Other" && !customVillage) {
-        showPartyFormError("Enter the address or village name to continue.", customVillageInput);
+        showPartyFormError("", null);
+        closeVillageOptions();
+        showVillageError("Village is required", customVillageInput);
+        return;
+      }
+
+      const phoneInput = $("#party-phone", form);
+      const rawPhone = String(data.get("phone") || "");
+      if (rawPhone.length > 0 && !isValidIndianMobile(rawPhone)) {
+        showPartyFormError("", null);
+        showPhoneError("Please enter a valid 10-digit Indian mobile number", phoneInput);
         return;
       }
 
       const address = villageInput.value === "Other"
         ? customVillage
-        : (villageInput.value || villageSearch.value.trim());
+        : (villageInput.value || typedAddress);
 
-      const giveAmount = roundMoney(data.get("youWillGive"));
-      const getAmount = roundMoney(data.get("youWillGet"));
-      if (giveAmount < 0 || getAmount < 0) {
-        showPartyFormError("Amounts cannot be negative.", $('input[name="youWillGive"]', form));
+      const dueAmount = roundMoney(data.get("youWillGet"));
+      const receiveAmount = roundMoney(data.get("youWillGive"));
+      if (dueAmount < 0 || receiveAmount < 0) {
+        showPartyFormError("Amounts cannot be negative.", $("#field-add-due", form));
+        return;
+      }
+      const editing = Boolean(form.dataset.editId);
+      const initDue = roundMoney(form.dataset.initDue);
+      const initReceive = roundMoney(form.dataset.initReceive);
+      const unchangedLegacyAdvance = editing && dueAmount === initDue && receiveAmount === initReceive;
+      if (receiveAmount > dueAmount && !unchangedLegacyAdvance) {
+        showPartyFormError("Received amount cannot be greater than due amount.", $("#field-receive", form));
         return;
       }
 
-      const phone = String(data.get("phone") || "").trim();
+      const submitBtn = $("#party-submit-btn", form);
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.classList.add("is-loading");
+      }
+
+      const phone = rawPhone;
       const notes = String(data.get("notes") || "").trim();
       const now = new Date().toISOString();
-      const editing = Boolean(form.dataset.editId);
 
-      if (editing) {
-        const party = state.parties.find((item) => item.id === form.dataset.editId);
-        if (!party) return;
-        party.name = name;
-        party.phone = phone;
-        party.address = address;
-        party.village = address;
-        party.notes = notes;
-        party.updatedAt = now;
+      setTimeout(() => {
+        if (editing) {
+          const party = state.parties.find((item) => item.id === form.dataset.editId);
+          if (!party) return;
+          party.name = name;
+          party.phone = phone;
+          party.address = address;
+          party.village = address;
+          party.notes = notes;
+          party.updatedAt = now;
 
-        const targetNet = roundMoney(giveAmount - getAmount);
-        const currentNet = roundMoney(balanceOf(party));
-        const delta = roundMoney(targetNet - currentNet);
-        if (delta !== 0) {
-          party.transactions.push({
-            id: makeId("tx"),
-            type: delta > 0 ? "GOT" : "GAVE",
-            amount: Math.abs(delta),
-            note: "Balance adjustment",
-            timestamp: now
-          });
+          const targetNet = roundMoney(receiveAmount - dueAmount);
+          const currentNet = roundMoney(balanceOf(party));
+          const delta = roundMoney(targetNet - currentNet);
+          if (delta !== 0) {
+            party.transactions.push({
+              id: makeId("tx"),
+              type: delta > 0 ? "GOT" : "GAVE",
+              amount: Math.abs(delta),
+              note: "Balance adjustment",
+              timestamp: now
+            });
+          }
+          closeModal();
+          commitChange("Customer updated and synced.");
+        } else {
+          const transactions = [];
+          if (dueAmount > 0) {
+            transactions.push({ id: makeId("tx"), type: "GAVE", amount: dueAmount, note: "Opening due", timestamp: now });
+          }
+          if (receiveAmount > 0) {
+            transactions.push({ id: makeId("tx"), type: "GOT", amount: receiveAmount, note: "Opening payment", timestamp: now });
+          }
+          const party = {
+            id: makeId("cust"),
+            type: activeType(),
+            name,
+            phone,
+            address,
+            village: address,
+            notes,
+            createdAt: now,
+            updatedAt: now,
+            transactions
+          };
+          state.parties.push(party);
+          closeModal();
+          commitChange("Customer added and synced.");
         }
-        closeModal();
-        commitChange("Customer updated and synced.");
-      } else {
-        const transactions = [];
-        if (giveAmount > 0) {
-          transactions.push({ id: makeId("tx"), type: "GOT", amount: giveAmount, note: "Opening balance", timestamp: now });
-        }
-        if (getAmount > 0) {
-          transactions.push({ id: makeId("tx"), type: "GAVE", amount: getAmount, note: "Opening balance", timestamp: now });
-        }
-        const party = {
-          id: makeId("cust"),
-          type: activeType(),
-          name,
-          phone,
-          address,
-          village: address,
-          notes,
-          createdAt: now,
-          updatedAt: now,
-          transactions
-        };
-        state.parties.push(party);
-        closeModal();
-        commitChange("Customer added and synced.");
-      }
+      }, 180);
     } else if (form.id === "transaction-form") {
       const data = new FormData(form);
       const amount = roundMoney(data.get("amount"));
-      const timestamp = new Date(String(data.get("timestamp"))).toISOString();
-      if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(new Date(timestamp).getTime())) {
-        notify("Enter a valid amount and date.", "warning");
+      const rawDt = String(data.get("timestamp") || "");
+      const parsedDate = new Date(rawDt);
+      if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(parsedDate.getTime())) {
+        const txErr = $("#tx-form-error", form);
+        if (txErr) {
+          txErr.textContent = "Enter a valid amount and date.";
+          txErr.hidden = false;
+        }
+        const amtInput = $('input[name="amount"]', form);
+        if (amtInput) { amtInput.setAttribute("aria-invalid", "true"); amtInput.focus(); }
         return;
       }
       const party = getParty();
       if (!party) return;
       const editing = Boolean(form.dataset.editId);
+      const timestamp = !editing && rawDt === form.dataset.defaultDt
+        ? new Date().toISOString()
+        : parsedDate.toISOString();
       const tx = {
         id: editing ? form.dataset.editId : makeId("tx"),
         type: form.dataset.type === "GAVE" ? "GAVE" : "GOT",
@@ -1385,6 +2033,27 @@
         note: String(data.get("note") || "").trim(),
         timestamp
       };
+      const simulated = editing
+        ? party.transactions.map((item) => (item.id === tx.id ? tx : item))
+        : party.transactions.concat([tx]);
+      const nextBalance = roundMoney(simulated.reduce((sum, item) => sum + (item.type === "GOT" ? item.amount : -item.amount), 0));
+      if (nextBalance > 0) {
+        const currentBal = balanceOf(party);
+        const currentDue = currentBal < 0 ? roundMoney(Math.abs(currentBal)) : 0;
+        const msg = !editing && tx.type === "GOT"
+          ? (currentDue <= 0
+              ? "No due balance available. Add a due amount first."
+              : "Received amount cannot be greater than due balance (" + money(currentDue) + ").")
+          : "Total received amount cannot be greater than total due amount.";
+        const txErr = $("#tx-form-error", form);
+        if (txErr) {
+          txErr.textContent = msg;
+          txErr.hidden = false;
+        }
+        const amtInput = $('input[name="amount"]', form);
+        if (amtInput) { amtInput.setAttribute("aria-invalid", "true"); amtInput.focus(); }
+        return;
+      }
       if (editing) {
         const index = party.transactions.findIndex((item) => item.id === tx.id);
         if (index < 0) return;
@@ -1395,6 +2064,28 @@
       party.updatedAt = new Date().toISOString();
       closeModal();
       commitChange(editing ? "Payment updated and synced." : "Payment recorded and synced.");
+    } else if (form.id === "settle-form") {
+      const party = getParty();
+      if (!party) return;
+      const balance = balanceOf(party);
+      if (balance >= 0) {
+        closeModal();
+        notify("Account has no due balance.");
+        return;
+      }
+      const dueAmount = roundMoney(Math.abs(balance));
+      const note = String(new FormData(form).get("note") || "").trim() || "Full settlement";
+      const now = new Date().toISOString();
+      party.transactions.push({
+        id: makeId("tx"),
+        type: "GOT",
+        amount: dueAmount,
+        note,
+        timestamp: now
+      });
+      party.updatedAt = now;
+      closeModal();
+      commitChange("Account settled! Balance cleared & synced.");
     } else if (form.id === "business-form") {
       const name = String(new FormData(form).get("businessName") || "").trim();
       if (!name) return;
