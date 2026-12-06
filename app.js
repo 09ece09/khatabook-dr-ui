@@ -1473,9 +1473,8 @@
 
   function reminderText(party) {
     const balance = balanceOf(party);
-    if (!balance) return "Hello " + party.name + ", our account is settled. Thank you!";
-    return "Hello " + party.name + ", a gentle reminder regarding the balance of " + money(balance) +
-      " (" + balanceLabel(balance, false) + ") at " + state.businessName + ". Please let me know when convenient. Thank you!";
+    const dueAmount = balance < 0 ? roundMoney(Math.abs(balance)) : 0;
+    return `আপনার কাছে ₹${dueAmount} টাকা বাকি আছে।\n\nসম্ভব হলে টাকাটা দিয়ে দিলে ভালো হয়।\n\nধন্যবাদ।\n\nডাঃ আনেসুর রহমান`;
   }
 
   /* ===================== ACTIONS & EVENTS ===================== */
