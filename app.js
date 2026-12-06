@@ -193,6 +193,13 @@
     return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
   }
   function phoneDigits(phone) { return String(phone || "").replace(/[^\d+]/g, ""); }
+  function whatsappPhone(phone) {
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.length === 10) return "91" + digits;
+    if (digits.length === 11 && digits.startsWith("0")) return "91" + digits.slice(1);
+    return digits;
+  }
 
   /* ===================== THEME MANAGEMENT ===================== */
   function applyTheme(dark) {
@@ -1614,8 +1621,11 @@
         break;
       case "reminder":
         if (party) {
-          const number = phoneDigits(party.phone).replace(/^\+/, "");
-          window.open("https://wa.me/" + number + "?text=" + encodeURIComponent(reminderText(party)), "_blank", "noopener,noreferrer");
+          const number = whatsappPhone(party.phone);
+          const url = number
+            ? "https://wa.me/" + number + "?text=" + encodeURIComponent(reminderText(party))
+            : "https://wa.me/?text=" + encodeURIComponent(reminderText(party));
+          window.open(url, "_blank", "noopener,noreferrer");
         }
         break;
       case "sms":
