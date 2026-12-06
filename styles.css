@@ -1782,7 +1782,7 @@ body.dark .timeline-item.is-paid .timeline-type { color: #86EFAC; }
 }
 .profile-sheet-backdrop .modal-heading {
   padding-top: 10px;
-  background: transparent;
+  background: var(--surface-solid);
   border-bottom-color: var(--line);
 }
 .profile-sheet-hero {

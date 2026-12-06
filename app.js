@@ -938,7 +938,6 @@
             '<span class="btn-label">' + (isEdit ? "Save Changes" : "+ Add " + entityTitle) + '</span>' +
           '</button>' +
         '</div>' +
-        (isEdit ? '<button class="modal-danger" type="button" data-action="delete-party">DELETE ' + activeType().toUpperCase() + '</button>' : "") +
       "</form>",
       false,
       isEdit ? "Update " + activeType() + " details and due balances." : "Create a customer account and track due balances."
