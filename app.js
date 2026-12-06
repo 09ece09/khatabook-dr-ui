@@ -625,20 +625,52 @@
   }
 
   function renderSummary() {
-    let received = 0;
+    const type = activeType();
+    const isCustomer = type === "customer";
+    const pluralLabel = isCustomer ? "Customers" : "Suppliers";
+    const singularLabel = isCustomer ? "customer" : "supplier";
     let due = 0;
     let count = 0;
+    let dueCount = 0;
+    let settledCount = 0;
     state.parties.forEach((party) => {
-      if (party.type === activeType()) count += 1;
+      if (party.type !== type) return;
+      count += 1;
       const balance = balanceOf(party);
-      if (balance < 0) due += Math.abs(balance);
-      else if (balance > 0) received += balance;
+      if (balance < 0) {
+        due += Math.abs(balance);
+        dueCount += 1;
+      } else {
+        settledCount += 1;
+      }
     });
+    const isClear = due <= 0;
+    const dueBadge = isClear ? "ALL CLEAR" : dueCount + " DUE";
+    const dueSub = isClear
+      ? (count ? "No pending dues" : "No accounts yet")
+      : (dueCount === 1 ? "1 pending account" : dueCount + " pending accounts");
+    const partySub = count
+      ? (dueCount + " due • " + settledCount + " settled")
+      : ("Add your first " + singularLabel);
+
     elements.summary.innerHTML =
       '<div class="summary-totals">' +
-        '<div class="summary-total"><span class="summary-label">Total Due</span><strong class="summary-amount text-red">' + money(due) + '</strong></div>' +
-        '<div class="summary-total"><span class="summary-label">Total Received</span><strong class="summary-amount text-green">' + money(received) + '</strong></div>' +
-        '<div class="summary-total"><span class="summary-label">' + (activeType() === "customer" ? "Customers" : "Suppliers") + '</span><strong class="summary-amount text-blue">' + count + '</strong></div>' +
+        '<div class="summary-total summary-total-due' + (isClear ? " is-clear" : "") + '">' +
+          '<div class="summary-total-top">' +
+            '<span class="summary-label">Total Pending Due</span>' +
+            '<span class="summary-pill' + (isClear ? " is-clear" : " is-due") + '">' + dueBadge + '</span>' +
+          '</div>' +
+          '<strong class="summary-amount ' + (isClear ? "text-green" : "text-red") + '">' + money(due) + '</strong>' +
+          '<span class="summary-sub">' + dueSub + '</span>' +
+        '</div>' +
+        '<div class="summary-total summary-total-parties">' +
+          '<div class="summary-total-top">' +
+            '<span class="summary-label">' + pluralLabel + '</span>' +
+            '<span class="summary-pill is-blue">TOTAL</span>' +
+          '</div>' +
+          '<strong class="summary-amount text-blue">' + count + '</strong>' +
+          '<span class="summary-sub">' + partySub + '</span>' +
+        '</div>' +
       '</div><div class="summary-actions">' +
         '<button class="summary-action" type="button" data-action="report"><span class="action-glyph">' + svgIcon("report", 16) + '</span>VIEW REPORT</button>' +
         '<button class="summary-action" type="button" data-action="cashbook"><span class="action-glyph">' + svgIcon("book", 16) + '</span>OPEN CASHBOOK</button>' +
