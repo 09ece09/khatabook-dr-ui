@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "Smart Khata Pro",
   "short_name": "Ledger",
   "description": "Mobile and desktop digital ledger with automatic cloud sync",
@@ -19,7 +20,13 @@
       "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
